@@ -1916,6 +1916,31 @@ end
     val(r, k, name) = only(r.scores.value[(r.scores.fold .== k) .&
                                           (r.scores.metric .== name)])
     caught(f) = try f(); nothing catch err err end
+    # Table rows r of the target set to v.
+    setrows(d, r, v) = (y = copy(d.y); y[r] .= v; merge(d, (y=y,)))
+    alt(n) = (d = mkdata(n); setrows(d, 1:n, [isodd(i) ? 1.0 : -1.0 for i in 1:n]))
+    # Zeros at positions r of series id: ("b", 48:50), ...
+    zeroed(d, zs...) = foldl((d, (id, r)) -> setrows(
+        d, findall(d.unique_id .== id)[r], 0.0), zs; init=d)
+    ls3 = "LastScale(3) cannot scale a series whose mean of its last 3 training " *
+          "values is 0.0. Use a transform that does not divide by it, e.g. " *
+          "NoTransform() or Difference(1)."
+    # The backtest passes; fit and tune give the full refusal.
+    function refused(mkfc, d, want; h=3)
+        grid = (transform=[NoTransform(), LastScale(3)],)
+        for model in (MeanModel(), dtree())
+            fc = mkfc(model, LastScale(3))
+            @test all(isfinite, backtest(fc, d; horizon=h, windows=1).forecasts.y_hat)
+            e = caught(() -> fit(fc, d))
+            @test e isa ArgumentError && "ArgumentError: " * e.msg == want
+            r = tune(mkfc(model, NoTransform()), d; grid, horizon=h, windows=1,
+                     metric=mae)
+            @test r.table.error[1] === missing
+            @test r.table.error[2] == want
+            @test r.table.mean_score[2] === missing
+            @test r.best.transform == NoTransform()
+        end
+    end
 
     @testset "levels on a single series equal the intervals of each fold's fit" begin
         d, h = mkdata(90), 3
@@ -2649,6 +2674,155 @@ end
                                             metric=mae)
     end
 
+    @testset "a transform that cannot scale a prefix is recorded as failed" begin
+        c, n, h = 12, 60, 3
+        lg = (transform=[NoTransform(), LastScale(3)],)
+        tail = ls3
+        iv = "intervals=SplitConformal(holdout=12)"
+        # Zeros end at origin 55, not at a fold, the head or n.
+        z = setrows(mkdata(n), 53:55, 0.0)
+        at55 = "ArgumentError: $iv, calibrating the origin at row 55: $tail"
+        # Zeros end at head prefix 48; fold heads end at 45.
+        zh = setrows(mkdata(n), 46:48, 0.0)
+        at48 = "ArgumentError: $iv, fitting the calibration model on the first 48 " *
+               "rows: $tail"
+        for model in (MeanModel(), dtree()), (d, want) in ((z, at55), (zh, at48))
+            fc = mk(model; c, transform=LastScale(3))
+            # Every fold passes, so only the final fit would refuse.
+            @test all(isfinite, backtest(fc, d; horizon=h, windows=1).forecasts.y_hat)
+            e = caught(() -> fit(fc, d))
+            @test e isa ArgumentError && "ArgumentError: " * e.msg == want
+            r = tune(mk(model; c), d; grid=lg, horizon=h, windows=1, metric=mae)
+            @test r.table.error[1] === missing
+            @test r.table.error[2] == want
+            @test r.table.mean_score[2] === missing
+            @test r.best.transform == NoTransform()
+            @test length(forecast(r.best_fitted, h).y_hat) == h
+        end
+        # Every candidate refused: the first is named in full.
+        e = caught(() -> tune(mk(MeanModel(); c), z; grid=(transform=[LastScale(3)],),
+                              horizon=h, windows=1, metric=mae))
+        @test e isa ArgumentError && startswith(e.msg, "all 1 tuning candidates failed")
+        @test occursin("candidate 1 (transform=LastScale(3)): $at55", e.msg)
+        # The refused candidate first: it does not win.
+        r = tune(mk(MeanModel(); c), z; grid=(transform=[LastScale(3), NoTransform()],),
+                 horizon=h, windows=1, metric=mae)
+        @test r.table.error[1] == at55 && r.table.error[2] === missing
+        @test r.best.transform == NoTransform()
+        # The same zeros pass without a transform that divides.
+        @test C._check_calibratable(siv(c), mk(MeanModel(); c), C.normalize_table(z)) ===
+              nothing
+        # No model is fitted: a refused candidate costs no fit.
+        FIT[] = 0
+        e = caught(() -> tune(mk(CountFit(); c), z; grid=(transform=[LastScale(3)],),
+                              horizon=h, windows=1, metric=mae))
+        @test e isa ArgumentError && FIT[] == 0
+        cf = mk(CountFit(); c, transform=LastScale(3))
+        e = caught(() -> C._check_calibratable(siv(c), cf, C.normalize_table(z)))
+        @test e isa ArgumentError && FIT[] == 0
+    end
+
+    @testset "a panel series whose calibration prefix cannot be scaled" begin
+        c, h = 12, 3
+        pd = mkpanel("a" => 1:80, "b" => 1:70)
+        rows = findall(pd.unique_id .== "b")[63:65]
+        z = setrows(pd, rows, 0.0)
+        # Series b is rows 81 to 150, so origin 65 is row 145.
+        want = "ArgumentError: series unique_id=\"b\": intervals=SplitConformal(" *
+               "holdout=12), calibrating the origin at row 145: $ls3"
+        grid = (transform=[NoTransform(), LastScale(3)],)
+        for model in (MeanModel(), dtree())
+            fc = pmk(model; c, transform=LastScale(3))
+            @test all(isfinite, backtest(fc, z; horizon=h, windows=1).forecasts.y_hat)
+            e = caught(() -> fit(fc, z))
+            @test e isa ArgumentError && "ArgumentError: " * e.msg == want
+            r = tune(pmk(model; c), z; grid, horizon=h, windows=1, metric=mae)
+            @test r.table.error[1] === missing
+            @test r.table.error[2] == want
+            @test r.best.transform == NoTransform()
+            @test nseries(r.best_fitted) == 2
+        end
+    end
+
+    @testset "a MeanScale prefix with a zero mean is recorded as failed" begin
+        # Even prefixes of +1, -1, ... have mean 0; folds are odd.
+        c, n, h = 12, 61, 2
+        d = alt(n)
+        want = "ArgumentError: intervals=SplitConformal(holdout=12), calibrating the " *
+               "origin at row 50: MeanScale() cannot scale a series whose training " *
+               "mean is 0.0. Use a transform that does not divide by it, e.g. " *
+               "NoTransform() or Difference(1)."
+        grid = (transform=[MeanScale(), NoTransform()],)
+        for model in (MeanModel(), dtree())
+            fc = mk(model; c, transform=MeanScale())
+            @test all(isfinite, backtest(fc, d; horizon=h, windows=1).forecasts.y_hat)
+            e = caught(() -> fit(fc, d))
+            @test e isa ArgumentError && "ArgumentError: " * e.msg == want
+            r = tune(mk(model; c), d; grid, horizon=h, windows=1, metric=mae)
+            @test r.table.error[1] == want && r.table.error[2] === missing
+            @test r.best.transform == NoTransform()
+        end
+    end
+
+    @testset "the first failure is origin-major, as fit's is" begin
+        # a fails at origin 55, b earlier at origin 50 (row 110).
+        d = zeroed(mkpanel("a" => 1:60, "b" => 1:60), ("a", 53:55), ("b", 48:50))
+        want = "series unique_id=\"b\": intervals=SplitConformal(holdout=12), " *
+               "calibrating the origin at row 110: $ls3"
+        fc = pmk(CountFit(); c=12, transform=LastScale(3))
+        FIT[] = 0
+        a = caught(() -> C._check_calibratable(fc.intervals, fc, C.normalize_table(d)))
+        @test FIT[] == 0
+        b = caught(() -> fit(fc, d))
+        @test a isa ArgumentError && b isa ArgumentError
+        @test a.msg == b.msg == want
+        refused((m, t) -> pmk(m; c=12, transform=t), d, "ArgumentError: " * want)
+    end
+
+    @testset "a panel head prefix under the common cutoff" begin
+        # b ends first and sets the cutoff; a's own n - c is later.
+        d = zeroed(mkpanel("a" => 1:80, "b" => 1:79), ("a", 65:67))
+        want = "ArgumentError: intervals=SplitConformal(holdout=12), fitting the " *
+               "calibration model on the 134 rows before 2020-03-08: series " *
+               "unique_id=\"a\": $ls3"
+        refused((m, t) -> pmk(m; c=12, transform=t), d, want)
+    end
+
+    @testset "a Direct head or calibration prefix that cannot be scaled" begin
+        iv = "intervals=SplitConformal(holdout=12)"
+        head = "fitting the calibration model on the first 48 rows"
+        for (d, at) in ((setrows(mkdata(60), 46:48, 0.0), head),
+                        (setrows(mkdata(60), 53:55, 0.0),
+                         "calibrating the origin at row 55"))
+            refused((m, t) -> mk(m; c=12, strat=Direct(3), transform=t), d,
+                    "ArgumentError: $iv, $at: $ls3")
+        end
+    end
+
+    @testset "a ragged panel: a usable series outside the head" begin
+        c = 12
+        # Series s has 1 row before the cutoff: it leaves the head.
+        pr = mkpanel("a" => 1:80, "b" => 1:70, "s" => 58:80)
+        mkr(m, t) = pmk(m; c, transform=t)
+        # Nothing to refuse: check and fit both pass.
+        cf = mkr(CountFit(), LastScale(3))
+        FIT[] = 0
+        @test C._check_calibratable(cf.intervals, cf, C.normalize_table(pr)) === nothing
+        @test FIT[] == 0
+        for model in (MeanModel(), dtree())
+            f = fit(mkr(model, LastScale(3)), pr)
+            @test nseries(f) == 3
+            r = tune(mkr(model, NoTransform()), pr;
+                     grid=(transform=[NoTransform(), LastScale(3)],), horizon=3,
+                     windows=1, metric=mae)
+            @test all(ismissing, r.table.error)
+        end
+        # s fails at its own origin, row 161.
+        refused(mkr, zeroed(pr, ("s", 9:11)),
+                "ArgumentError: series unique_id=\"s\": intervals=SplitConformal(" *
+                "holdout=12), calibrating the origin at row 161: $ls3")
+    end
+
     @testset "_check_calibratable runs fit's checks without a fit" begin
         c = 20
         px = mkpanel("a" => 1:80; x=true)
@@ -2666,6 +2840,31 @@ end
             (pmk(CountFit(); c), mkpanel("a" => 1:80, "s" => 1:21)),
             (pmk(CountFit(); c, strat=Direct(8)), mkpanel("a" => 1:30, "b" => 1:25)),
             (pmk(CountFit(); c, feats=FeatureSet(Lag(3))), mkpanel("a" => 1:2, "b" => 1:3)),
+            # A transform that cannot scale the head or a prefix.
+            (mk(CountFit(); c=12, transform=LastScale(3)),
+             setrows(mkdata(60), 53:55, 0.0)),
+            (mk(CountFit(); c=12, transform=LastScale(3)),
+             setrows(mkdata(60), 46:48, 0.0)),
+            (mk(CountFit(); c=12, transform=MeanScale()), alt(61)),
+            (pmk(CountFit(); c=12, transform=LastScale(3)),
+             zeroed(mkpanel("a" => 1:80, "b" => 1:70), ("b", 63:65))),
+            # Series a fails later than b: b is named.
+            (pmk(CountFit(); c=12, transform=LastScale(3)),
+             zeroed(mkpanel("a" => 1:60, "b" => 1:60), ("a", 53:55), ("b", 48:50))),
+            # The head of a, cut where b sets the common cutoff.
+            (pmk(CountFit(); c=12, transform=LastScale(3)),
+             zeroed(mkpanel("a" => 1:80, "b" => 1:70), ("a", 56:58))),
+            (pmk(CountFit(); c=12, transform=LastScale(3)),
+             zeroed(mkpanel("a" => 1:80, "b" => 21:80), ("b", 46:48))),
+            (mk(CountFit(); c=12, strat=Direct(3), transform=LastScale(3)),
+             setrows(mkdata(60), 46:48, 0.0)),
+            (mk(CountFit(); c=12, strat=Direct(3), transform=LastScale(3)),
+             setrows(mkdata(60), 53:55, 0.0)),
+            # Series s leaves the head, and the row count.
+            (pmk(CountFit(); c=12, transform=LastScale(3)),
+             zeroed(mkpanel("a" => 1:80, "b" => 1:70, "s" => 58:80), ("b", 56:58))),
+            (pmk(CountFit(); c=12, transform=LastScale(3)),
+             zeroed(mkpanel("a" => 1:80, "b" => 1:70, "s" => 58:80), ("s", 9:11))),
         ]
         for (fc, d) in cases
             tbl = C.normalize_table(d)
@@ -2679,7 +2878,9 @@ end
         ok = mk(CountFit(); c)
         FIT[] = 0
         for (fc, d) in ((ok, mkdata(22)), (pmk(CountFit(); c), mkpanel("a" => 1:80)),
-                        (pmk(CountFit(); c), mkpanel("a" => 1:80, "z" => 1:1)))
+                        (pmk(CountFit(); c), mkpanel("a" => 1:80, "z" => 1:1)),
+                        (pmk(CountFit(); c, transform=LastScale(3)),
+                         mkpanel("a" => 1:80, "b" => 1:70, "s" => 58:80)))
             @test_logs min_level=Logging.Debug @test C._check_calibratable(
                 fc.intervals, fc, C.normalize_table(d)) === nothing
         end
@@ -2713,11 +2914,17 @@ end
                        "published (head) forecasts", tdoc)
         @test occursin("A candidate whose rows `fit` would refuse (too few rows, a " *
                        "`Direct` head too short for its `max_horizon`, a missing " *
-                       "exogenous value) is recorded as failed before any fit", tdoc)
-        @test occursin("An error that only the calibration finds, such as a non-finite " *
-                       "calibration forecast or a transform that cannot scale a " *
-                       "calibration prefix, still stops `tune` when the best spec is " *
-                       "fitted", tdoc)
+                       "exogenous value, ", tdoc)
+        @test occursin("a missing exogenous value, a transform that fails on the head " *
+                       "rows or a calibration prefix) is recorded as failed before any " *
+                       "fit", tdoc)
+        @test occursin("An error that only fitting or forecasting the model finds, " *
+                       "such as a non-finite calibration forecast or a model error on " *
+                       "the head rows, still stops `tune` when the best spec is fitted",
+                       tdoc)
+        @test !occursin("What still stops", tdoc)
+        @test !occursin("cannot scale the head rows", tdoc)
+        @test !occursin("An error that only the calibration finds", tdoc)
         @test !occursin("cannot be fitted and calibrated", tdoc)
         @test occursin("no longer calibrated by construction (Vovk et al. 2020, " *
                        "Algorithm 3)", tdoc)

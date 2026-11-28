@@ -354,12 +354,15 @@ end
 
 function _origins_text(::Forecaster{M,S,Nothing}, usable, is, c) where {M,S}
     p = only(usable)
-    a, b = (p.rows[length(p.t) - c + i - 1] for i in (first(is), last(is)))
+    a, b = (p.rows[_origin_row(c, p, i)] for i in (first(is), last(is)))
     return "at rows $a to $b"
 end
 _origins_text(::Forecaster{M,S,Symbol}, usable, is, c) where {M,S} =
     "$(first(is)) to $(last(is)) of the $c in each series (origin 1 is the last " *
     "row before its holdout)"
+
+# The row of series p's i-th calibration origin.
+_origin_row(c, p, i) = length(p.t) - c + i - 1
 
 # Origin-major: the first non-finite is chunk-independent.
 function _calibrate_chunk!(E, iv, fc, head, usable, step0s, exog, is, depth)
@@ -368,7 +371,7 @@ function _calibrate_chunk!(E, iv, fc, head, usable, step0s, exog, is, depth)
     hs = Int[]
     exog_rows = exog === nothing ? nothing : Vector{NamedTuple}[]
     for i in is, (k, p) in enumerate(usable)
-        o = length(p.t) - c + i - 1
+        o = _origin_row(c, p, i)
         push!(states, _pseudo_state(iv, fc, p, o, step0s[k]))
         push!(hs, min(c - i + 1, depth))
         exog === nothing || push!(exog_rows, exog[k][(o + 1):(o + hs[end])])
@@ -384,7 +387,7 @@ function _calibrate_chunk!(E, iv, fc, head, usable, step0s, exog, is, depth)
     m = 0
     for i in is, (k, p) in enumerate(usable)
         m += 1
-        o = length(p.t) - c + i - 1
+        o = _origin_row(c, p, i)
         for j in 1:hs[m]
             v = preds[m][j]
             isfinite(v) || throw(_nonfinite_error(fc, p, o, j, v))
@@ -401,7 +404,25 @@ function _head_cutoff(iv::SplitConformal, fc::Forecaster, usable)
     return cutoff, rs
 end
 
-# Fit's row checks without a model fit, for tune.
+# The head rule's prefix of each usable series.
+function _head_groups(fc, groups, usable, rs)
+    mh = minhistory(fc)
+    rmap = Dict(p.id => r for (p, r) in zip(usable, rs))
+    return [(id, row_subset(sub, 1:rmap[id]), rows[1:rmap[id]])
+            for (id, sub, rows) in groups if get(rmap, id, 0) > mh]
+end
+
+function _in_head(f, iv, fc, n, cutoff)
+    try
+        return f()
+    catch err
+        err isa ArgumentError || rethrow()
+        throw(ArgumentError("intervals=$iv, fitting the calibration model on " *
+                            _head_rows(fc, n, cutoff) * ": " * err.msg))
+    end
+end
+
+# Fit's row and transform checks, without a model fit.
 function _check_calibratable(iv::SplitConformal, fc::Forecaster, tbl)
     groups = _series_groups(fc, tbl)
     _check_rows(iv, fc, groups)
@@ -409,32 +430,31 @@ function _check_calibratable(iv::SplitConformal, fc::Forecaster, tbl)
     cols = unique(exogenous_columns(fc.features))
     subs = Dict(g[1] => g[2] for g in groups)
     foreach(p -> _scan_exogenous(fc, p, subs[p.id], cols), usable)
-    _head_cutoff(iv, fc, usable)
+    cutoff, rs = _head_cutoff(iv, fc, usable)
+    head_groups = _head_groups(fc, groups, usable, rs)
+    _in_head(iv, fc, sum(g -> nrows(g[2]), head_groups), cutoff) do
+        _prepare_all(fc, head_groups)
+    end
+    for i in 1:iv.holdout, p in usable
+        _pseudo_state(iv, fc, p, _origin_row(iv.holdout, p, i), 0)
+    end
     return nothing
 end
 
 # The head model and what the calibration origins need.
 function _fit_head(iv::SplitConformal, fc::Forecaster, groups)
-    mh = minhistory(fc)
     _check_rows(iv, fc, groups)
     usable, short = _prepare_all(fc, groups)
     _warn_short(fc, short)
     exog = _exogenous_history(fc, usable, groups)
     cutoff, rs = _head_cutoff(iv, fc, usable)
-    rmap = Dict(p.id => r for (p, r) in zip(usable, rs))
-    head_groups = [(id, row_subset(sub, 1:rmap[id]), rows[1:rmap[id]])
-                   for (id, sub, rows) in groups if get(rmap, id, 0) > mh]
+    head_groups = _head_groups(fc, groups, usable, rs)
     head_tbl = _vcat_frames([g[2] for g in head_groups])
     head_base = reduce(vcat, [g[3] for g in head_groups])
-    local head, step0s
-    try
+    head, step0s = _in_head(iv, fc, nrows(head_tbl), cutoff) do
         origin = _fit_origin(fc, first(_prepare_all(fc, head_groups)))
-        step0s = [_step0(fc, p.tz, origin) for p in usable]
-        head = _fit_point(fc, head_tbl, head_base)
-    catch err
-        err isa ArgumentError || rethrow()
-        throw(ArgumentError("intervals=$iv, fitting the calibration model on " *
-                            _head_rows(fc, nrows(head_tbl), cutoff) * ": " * err.msg))
+        s0 = [_step0(fc, p.tz, origin) for p in usable]
+        return _fit_point(fc, head_tbl, head_base), s0
     end
     return head, usable, step0s, exog
 end

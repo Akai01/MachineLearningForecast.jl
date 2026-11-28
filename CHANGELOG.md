@@ -11,11 +11,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `tune` accepts a `SplitConformal` forecaster. Candidates are ranked by the published
   (head) forecasts and `best_fitted` is the calibrated head. A candidate whose rows `fit`
   would refuse (too few rows, a `Direct` head too short for its `max_horizon`, a missing
-  exogenous value) is recorded as failed before any fit. An error that only the
-  calibration finds, such as a non-finite calibration forecast or a transform that cannot
-  scale a calibration prefix, still stops `tune` when the best spec is fitted. Choosing
-  candidates on rows that include the holdout uses the calibration data, so the chosen
-  forecaster is no longer calibrated by construction.
+  exogenous value, a transform that fails on the head rows or a calibration prefix) is
+  recorded as failed before any fit. An error that only fitting or forecasting the model
+  finds, such as a non-finite calibration forecast or a model error on the head rows,
+  still stops `tune` when the best spec is fitted. Choosing candidates on rows that
+  include the holdout uses the calibration data, so the chosen forecaster is no longer
+  calibrated by construction.
 - `backtest` accepts a `SplitConformal` forecaster. Every fold fits and calibrates the
   published head on the fold's own rows, with or without `levels`, so `y_hat` does not
   depend on `levels`; a fold costs the model fits of a plain fit, and `levels` or a samples

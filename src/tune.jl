@@ -300,11 +300,12 @@ best spec fitted on all of `data`. Ties are broken by first-seen order.
 With [`SplitConformal`](@ref) candidates are ranked by the published (head) forecasts,
 and the best spec is fitted as `fit` does, so `best_fitted` is the calibrated head. A
 candidate whose rows `fit` would refuse (too few rows, a `Direct` head too short for its
-`max_horizon`, a missing exogenous value) is recorded as failed before any fit. An error
-that only the calibration finds, such as a non-finite calibration forecast or a transform
-that cannot scale a calibration prefix, still stops `tune` when the best spec is fitted.
-Choosing candidates on rows that include the holdout uses the calibration data, so the
-chosen forecaster is no longer calibrated by construction (Vovk et al. 2020, Algorithm 3).
+`max_horizon`, a missing exogenous value, a transform that fails on the head rows or a
+calibration prefix) is recorded as failed before any fit. An error that only fitting or
+forecasting the model finds, such as a non-finite calibration forecast or a model error on
+the head rows, still stops `tune` when the best spec is fitted. Choosing candidates on
+rows that include the holdout uses the calibration data, so the chosen forecaster is no
+longer calibrated by construction (Vovk et al. 2020, Algorithm 3).
 
 # Example
 ```julia
