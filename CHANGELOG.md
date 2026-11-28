@@ -202,6 +202,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The API reference moves from the home page to one page per topic under "API reference"
+  (Forecasting, Features, Target transforms, Backtesting and metrics, Intervals and scores,
+  Tuning), so the home page stays well under Documenter's page-size limit.
 - Three error messages now point to `intervals=SplitConformal(holdout=60)` for any
   model, not only to `ConformalSeasonalPool`: the refusal of any `intervals` value other
   than `nothing`, a `SplitConformal` or a `PoolIntervals`; the "needs an interval method"

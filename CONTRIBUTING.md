@@ -20,8 +20,8 @@ Building the docs locally:
 julia --project=docs docs/make.jl   # output in docs/build/
 ```
 
-The docs build is warning-free and `checkdocs = :exports` is enabled, so a new
-export without a docstring entry in `docs/src/index.md` will fail the build.
+`checkdocs = :exports` is enabled, so a new export without a docstring entry in an
+`@docs` block of `docs/src/api/*.md` will fail the build.
 
 ## Opening an issue
 

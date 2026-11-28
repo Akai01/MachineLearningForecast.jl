@@ -1,0 +1,20 @@
+# Forecasting
+
+Forecasters, fitted models, and the recursive and direct strategies.
+
+```@docs
+MachineLearningForecast
+```
+
+```@docs
+Forecaster
+FittedForecaster
+MachineLearningForecast.TrainedModel
+SeriesState
+nseries
+fit
+forecast
+Recursive
+Direct
+ForecastStrategy
+```
