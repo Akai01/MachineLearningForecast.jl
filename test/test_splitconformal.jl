@@ -2473,6 +2473,262 @@ end
         @test r.scores.value == fill(3.0, 8)
     end
 
+    @testset "tune ranks the published heads" begin
+        c, h, w = 12, 3, 3
+        d = mkdata(80)
+        grid = (features=[FeatureSet(Lag(1)), FeatureSet(Lag(1), Lag(2))],)
+        spec(model, feats; kw...) = mk(model; c, feats, kw...)
+        for model in models()
+            fc = spec(model, grid.features[1])
+            r = tune(fc, d; grid, horizon=h, windows=w, metric=rmse)
+            @test r.best.intervals == siv(c) && r.best_fitted.spec.intervals == siv(c)
+            @test all(ismissing, r.table.error)
+            for i in 1:2
+                ref = backtest(spec(model, grid.features[i]), d; horizon=h, windows=w,
+                               metrics=(score=rmse,))
+                @test r.table.mean_score[i] == only(summarize(ref).mean)
+            end
+            @test size(getfield(r.best_fitted, :calibration)[1], 1) == c
+            o = forecast(r.best_fitted, h; levels=(80,))
+            @test all(isfinite, o.y_hat) && all(o.lo_80 .<= o.hi_80)
+        end
+        # With the mean model the published forecast is the head mean.
+        fc = spec(MeanModel(), grid.features[1])
+        r = tune(fc, d; grid, horizon=h, windows=w, metric=rmse)
+        mh = C.minhistory(r.best)
+        @test forecast(r.best_fitted, h).y_hat ==
+              fill(headmean([(1, 1:(80 - c))], mh), h)
+        # nm fits per fold and candidate, and nm for the published head.
+        for (strat, nm) in ((Recursive(), 1), (Direct(3), 3))
+            FIT[] = 0
+            tune(spec(CountFit(), grid.features[1]; strat), d; grid, horizon=h,
+                 windows=w, metric=rmse)
+            @test FIT[] == 2 * w * nm + nm
+        end
+        # A panel with a ragged series.
+        pd = mkpanel("a" => 1:80, "b" => 1:70)
+        for model in (MeanModel(), dtree())
+            r = tune(pmk(model; c), pd; grid, horizon=h, windows=w, metric=rmse)
+            @test all(ismissing, r.table.error)
+            @test length(r.best_fitted.series) == 2
+            @test size(getfield(r.best_fitted, :calibration)[2], 1) == c
+        end
+    end
+
+    @testset "a candidate that cannot be fitted and calibrated is recorded as failed" begin
+        c = 20
+        roll = FeatureSet(Lag(1), RollingMean(30))
+        grid = (features=[FeatureSet(Lag(1)), roll],)
+        err1 = "ArgumentError: the data has 45 rows. intervals=SplitConformal(" *
+               "holdout=20) holds out the last 20 rows to measure errors and leaves 25 " *
+               "to train the calibration model, but the feature set needs more than 30 " *
+               "history rows. Provide at least 51 rows or lower holdout to 14 or less."
+        for model in (MeanModel(), EvoTreeRegressor(nrounds=5), dtree())
+            r = tune(mk(model; c), mkdata(45); grid, horizon=3, windows=1, metric=mae)
+            @test r.table.error[1] === missing
+            @test r.table.error[2] == err1
+            @test r.table.mean_score[2] === missing
+            @test r.best.features == grid.features[1]
+            @test length(forecast(r.best_fitted, 3).y_hat) == 3
+        end
+        # The check runs before any fit.
+        FIT[] = 0
+        e = caught(() -> tune(mk(CountFit(); c), mkdata(45); grid=(features=[roll],),
+                              horizon=3, windows=1, metric=mae))
+        @test e isa ArgumentError && FIT[] == 0
+        # Every candidate refused: the first message in full.
+        grid2 = (features=[roll, FeatureSet(Lag(1), RollingMean(40))],)
+        @test_throws ArgumentError(
+            "all 2 tuning candidates failed to evaluate, so there is nothing to rank. " *
+            "Fix the first error listed below, or check horizon, initial and the grid " *
+            "(or the tuner's candidates) against the data. Candidates:\n" *
+            "  candidate 1 (features=FeatureSet(Lag(1), RollingMean(30, 1))): $err1\n" *
+            "  candidate 2 (features=FeatureSet(Lag(1), RollingMean(40, 1))): " *
+            "ArgumentError: the data has 45 rows. intervals=SplitConformal(holdout=20) " *
+            "holds out the last 20 rows to measure errors and leaves 25 to train the " *
+            "calibration model, but the feature set needs more than 40 history rows. " *
+            "Provide at least 61 rows.") tune(mk(MeanModel(); c), mkdata(45); grid=grid2,
+                                              horizon=3, windows=1, metric=mae)
+    end
+
+    @testset "a panel series left out of the folds but refused by the full table" begin
+        c = 20
+        grid = (features=[FeatureSet(Lag(1)), FeatureSet(Lag(1), Lag(3))],)
+        # s has 23 rows: 22 are needed for Lag(1), 24 for Lag(3).
+        d = mkpanel("a" => 1:80, "b" => 1:70, "s" => 1:23)
+        for model in (MeanModel(), dtree())
+            r = @test_logs min_level=Logging.Error tune(
+                pmk(model; c), d; grid, horizon=3, windows=1, metric=mae)
+            @test r.table.error[1] === missing
+            @test r.table.error[2] ==
+                  "ArgumentError: 1 series is too short for intervals=SplitConformal(" *
+                  "holdout=20), which holds out the last 20 rows of each series to " *
+                  "measure errors and needs at least 24 rows per series: " *
+                  "unique_id=\"s\" (23 rows). Provide longer series, leave these " *
+                  "series out, or lower holdout to 19 or less."
+            @test r.best.features == grid.features[1]
+            @test nseries(r.best_fitted) == 3
+        end
+        # When the first candidate is the refused one, it is not the winner.
+        rev = (features=reverse(grid.features),)
+        r = @test_logs min_level=Logging.Error tune(
+            pmk(MeanModel(); c), d; grid=rev, horizon=3, windows=1, metric=mae)
+        @test r.table.error[1] !== missing && r.table.error[2] === missing
+        @test r.best.features == FeatureSet(Lag(1))
+    end
+
+    @testset "a Direct candidate must leave rows for the head" begin
+        c = 20
+        grid = (strategy=[Recursive(), Direct(10)],)
+        grid8 = (strategy=[Direct(8), Recursive()],)
+        pd = mkpanel("a" => 1:30, "b" => 1:25)
+        for model in (MeanModel(), dtree())
+            r = tune(mk(model; c), mkdata(25); grid, horizon=3, windows=1, metric=mae)
+            @test r.table.error[1] === missing
+            @test r.table.error[2] ==
+                  "ArgumentError: intervals=SplitConformal(holdout=20) leaves 5 of the " *
+                  "25 rows to train the calibration model, 4 after the feature set's 1 " *
+                  "history row, but Direct(10) needs 10. Lower holdout to 14 or less, " *
+                  "use Direct(4) or a shorter max_horizon, or provide at least 31 rows."
+            @test r.best.strategy == Recursive()
+            # A panel: the series with the most rows before the cutoff counts.
+            r = tune(pmk(model; c), pd; grid=grid8, horizon=1, windows=1, metric=mae)
+            @test r.table.error[1] ==
+                  "ArgumentError: intervals=SplitConformal(holdout=20) trains the " *
+                  "calibration model on rows before 2020-01-06, the earliest holdout " *
+                  "start (series unique_id=\"b\"). That leaves 5 rows in the series " *
+                  "with the most rows before it, 4 after the feature set's 1 history " *
+                  "row, but Direct(8) needs 8. Lower holdout to 16 or less, use " *
+                  "Direct(4) or a shorter max_horizon, or provide 4 more rows before " *
+                  "2020-01-06 in that series."
+            @test r.table.error[2] === missing
+        end
+    end
+
+    @testset "a missing exogenous value in rows no fold reads is recorded as failed" begin
+        c, n = 20, 80
+        px = mkpanel("a" => 1:n; x=true)
+        xm = Vector{Union{Missing,Float64}}(px.x)
+        xm[n] = missing
+        d = (ds=px.ds, y=px.y, x=xm)
+        grid = (features=[FeatureSet(Lag(1)), FeatureSet(Lag(1), Exogenous(:x))],)
+        kw = (horizon=3, initial=40, step=7)
+        want = "ArgumentError: feature column :x has a missing value at row $n (time " *
+               "$(day(n))). Missing values in exogenous columns are not supported; " *
+               "impute or drop them before fitting."
+        for model in (MeanModel(), dtree())
+            # The last origin is 75: rows 79 and 80 sit in no fold.
+            fc = mk(model; c, feats=grid.features[2])
+            @test last(backtest(fc, d; kw...).forecasts.ds) == day(78)
+            r = tune(mk(model; c), d; grid, kw..., metric=mae)
+            @test r.table.error[1] === missing
+            @test r.table.error[2] == want
+            @test r.table.mean_score[2] === missing
+            @test r.best.features == grid.features[1]
+        end
+        e = caught(() -> tune(mk(MeanModel(); c), d; grid=(features=[grid.features[2]],),
+                              kw..., metric=mae))
+        @test e isa ArgumentError && startswith(e.msg, "all 1 tuning candidates failed")
+        @test occursin("candidate 1 (features=FeatureSet(Lag(1), Exogenous([:x]))): $want",
+                       e.msg)
+    end
+
+    @testset "a non-finite calibration forecast still stops tune at the final fit" begin
+        # Fold heads are shorter, so no fold forecast uses the NaN model.
+        c, n = 16, 60
+        d = mkdata(n)
+        fc = mk(TestModels.NaNAtLength(n - c - 1 - 6); c, strat=Direct(8))
+        r = backtest(fc, d; horizon=3, windows=1)
+        @test all(isfinite, r.forecasts.y_hat)
+        grid = (model=[TestModels.NaNAtLength(n - c - 1 - 6)],)
+        @test_throws ArgumentError(
+            "the calibration forecast from origin $(day(n - c)) (row $(n - c)) is NaN " *
+            "at step 7. A non-finite forecast cannot give an interval. Check the " *
+            "model's hyperparameters and the training data; a smaller holdout " *
+            "calibrates fewer steps.") tune(fc, d; grid, horizon=3, windows=1,
+                                            metric=mae)
+    end
+
+    @testset "_check_calibratable runs fit's checks without a fit" begin
+        c = 20
+        px = mkpanel("a" => 1:80; x=true)
+        xm = Vector{Union{Missing,Float64}}(px.x)
+        xm[80] = missing
+        cases = [
+            (mk(CountFit(); c, feats=FeatureSet(Lag(1), Exogenous(:x))),
+             (ds=px.ds, y=px.y, x=xm)),
+            (pmk(CountFit(); c, feats=FeatureSet(Lag(1), Exogenous(:x))),
+             merge(px, (x=xm,))),
+            (mk(CountFit(); c, feats=FeatureSet(Lag(1), RollingMean(30))), mkdata(45)),
+            (mk(CountFit(); c, feats=FeatureSet(Lag(3)), transform=Difference(2)),
+             mkdata(24)),
+            (mk(CountFit(); c, strat=Direct(10)), mkdata(25)),
+            (pmk(CountFit(); c), mkpanel("a" => 1:80, "s" => 1:21)),
+            (pmk(CountFit(); c, strat=Direct(8)), mkpanel("a" => 1:30, "b" => 1:25)),
+            (pmk(CountFit(); c, feats=FeatureSet(Lag(3))), mkpanel("a" => 1:2, "b" => 1:3)),
+        ]
+        for (fc, d) in cases
+            tbl = C.normalize_table(d)
+            FIT[] = 0
+            a = caught(() -> C._check_calibratable(fc.intervals, fc, tbl))
+            @test FIT[] == 0
+            b = caught(() -> fit(fc, d))
+            @test a isa ArgumentError && b isa ArgumentError && a.msg == b.msg
+        end
+        # Accepted data: nothing and no fit; unlike fit, no warning.
+        ok = mk(CountFit(); c)
+        FIT[] = 0
+        for (fc, d) in ((ok, mkdata(22)), (pmk(CountFit(); c), mkpanel("a" => 1:80)),
+                        (pmk(CountFit(); c), mkpanel("a" => 1:80, "z" => 1:1)))
+            @test_logs min_level=Logging.Debug @test C._check_calibratable(
+                fc.intervals, fc, C.normalize_table(d)) === nothing
+        end
+        @test FIT[] == 0
+        # The plain and the CSP forecasters have nothing to check.
+        plain = mk(CountFit())
+        pool = ConformalSeasonalPool(12; freq=Day(1))
+        for fc in (plain, pool)
+            @test C._check_calibratable(fc.intervals, fc,
+                                        C.normalize_table(mkdata(3))) === nothing
+        end
+    end
+
+    @testset "tune still refuses interval grids and sample metrics" begin
+        fc = mk(MeanModel(); c=12)
+        @test_throws "grid has the key :intervals, which cannot be tuned: tune ranks " *
+                     "candidates by the published point forecasts" tune(
+            fc, mkdata(60); grid=(intervals=[siv(12)],), horizon=3, windows=2)
+        @test_throws ArgumentError(
+            "tune ranks candidates by a point-forecast metric, but $(repr(crps)) scores " *
+            "sampled forecasts, which tune does not produce. Pass a point metric such as " *
+            "smape or Mase(12), and compare interval settings with backtest(...; metrics=" *
+            "(crps, Coverage(95)))."
+        ) tune(fc, mkdata(60); grid=(model=[MeanModel()],), horizon=3, windows=2,
+               metric=crps)
+    end
+
+    @testset "the docstrings describe tune with SplitConformal" begin
+        tdoc = replace(string(@doc(tune)), r"\s+" => " ")
+        @test occursin("With [`SplitConformal`](@ref) candidates are ranked by the " *
+                       "published (head) forecasts", tdoc)
+        @test occursin("A candidate whose rows `fit` would refuse (too few rows, a " *
+                       "`Direct` head too short for its `max_horizon`, a missing " *
+                       "exogenous value) is recorded as failed before any fit", tdoc)
+        @test occursin("An error that only the calibration finds, such as a non-finite " *
+                       "calibration forecast or a transform that cannot scale a " *
+                       "calibration prefix, still stops `tune` when the best spec is " *
+                       "fitted", tdoc)
+        @test !occursin("cannot be fitted and calibrated", tdoc)
+        @test occursin("no longer calibrated by construction (Vovk et al. 2020, " *
+                       "Algorithm 3)", tdoc)
+        @test !occursin("provably", tdoc)
+        @test !occursin("refit on all of `data`", tdoc)
+        rdoc = replace(string(@doc(TuneResult)), r"\s+" => " ")
+        @test !occursin("refit on ALL of the data", rdoc)
+        @test occursin("for a `SplitConformal` forecaster the head, fitted on the rows " *
+                       "before the cutoff and calibrated on the rest", rdoc)
+    end
+
     @testset "the docstrings describe the backtest of a SplitConformal forecaster" begin
         doc = replace(string(@doc(backtest)), r"\s+" => " ")
         @test occursin("`SplitConformal`", doc)

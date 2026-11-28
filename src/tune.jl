@@ -205,7 +205,9 @@ Result of [`tune`](@ref):
   (the error message if the candidate failed, `missing` otherwise). Failed
   candidates are excluded from ranking.
 - `best::Forecaster`: the best candidate spec (NOT fitted).
-- `best_fitted::FittedForecaster`: the best spec refit on ALL of the data.
+- `best_fitted::FittedForecaster`: the best spec fitted on all of the data (for a
+  `SplitConformal` forecaster the head, fitted on the rows before the cutoff and
+  calibrated on the rest).
 
 # Example
 ```julia
@@ -293,7 +295,16 @@ calendar time).
   the first line of each other error, then the number left out.
 
 Returns a [`TuneResult`](@ref) with the score table, the best spec, and the
-best spec refit on all of `data`. Ties are broken by first-seen order.
+best spec fitted on all of `data`. Ties are broken by first-seen order.
+
+With [`SplitConformal`](@ref) candidates are ranked by the published (head) forecasts,
+and the best spec is fitted as `fit` does, so `best_fitted` is the calibrated head. A
+candidate whose rows `fit` would refuse (too few rows, a `Direct` head too short for its
+`max_horizon`, a missing exogenous value) is recorded as failed before any fit. An error
+that only the calibration finds, such as a non-finite calibration forecast or a transform
+that cannot scale a calibration prefix, still stops `tune` when the best spec is fitted.
+Choosing candidates on rows that include the holdout uses the calibration data, so the
+chosen forecaster is no longer calibrated by construction (Vovk et al. 2020, Algorithm 3).
 
 # Example
 ```julia

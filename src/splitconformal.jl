@@ -326,22 +326,27 @@ function _pseudo_state(iv, fc, p, o, step0)
 end
 
 # Scans the rows a fit would, as build_training_frame does.
+function _scan_exogenous(fc, p, sub, cols)
+    mh = minhistory(fc)
+    return _in_series(fc, p.id) do
+        foreach(c -> _require_input_column(sub, c), cols)
+        for c in cols, i in (mh + 1):length(p.t)
+            ismissing(sub[c][i]) && throw(ArgumentError(
+                "feature column :$c has a missing value at row $(p.rows[i]) " *
+                "(time $(p.t[i])). Missing values in exogenous columns are not " *
+                "supported; impute or drop them before fitting."))
+        end
+    end
+end
+
 function _exogenous_history(fc, usable, groups)
     cols = unique(exogenous_columns(fc.features))
     isempty(cols) && return nothing
-    mh, names = minhistory(fc), Tuple(cols)
+    names = Tuple(cols)
     subs = Dict(g[1] => g[2] for g in groups)
     return map(usable) do p
         sub = subs[p.id]
-        _in_series(fc, p.id) do
-            foreach(c -> _require_input_column(sub, c), cols)
-            for c in cols, i in (mh + 1):length(p.t)
-                ismissing(sub[c][i]) && throw(ArgumentError(
-                    "feature column :$c has a missing value at row $(p.rows[i]) " *
-                    "(time $(p.t[i])). Missing values in exogenous columns are not " *
-                    "supported; impute or drop them before fitting."))
-            end
-        end
+        _scan_exogenous(fc, p, sub, cols)
         return NamedTuple[NamedTuple{names}(Tuple(sub[c][i] for c in cols))
                           for i in eachindex(p.t)]
     end
@@ -389,16 +394,34 @@ function _calibrate_chunk!(E, iv, fc, head, usable, step0s, exog, is, depth)
     return nothing
 end
 
+# One place for the head rule: fit, folds and tune.
+function _head_cutoff(iv::SplitConformal, fc::Forecaster, usable)
+    cutoff, rs = _cutoff_rows(iv.holdout, usable)
+    _check_head(iv, fc, fc.strategy, usable, rs, cutoff)
+    return cutoff, rs
+end
+
+# Fit's row checks without a model fit, for tune.
+function _check_calibratable(iv::SplitConformal, fc::Forecaster, tbl)
+    groups = _series_groups(fc, tbl)
+    _check_rows(iv, fc, groups)
+    usable, _ = _prepare_all(fc, groups)
+    cols = unique(exogenous_columns(fc.features))
+    subs = Dict(g[1] => g[2] for g in groups)
+    foreach(p -> _scan_exogenous(fc, p, subs[p.id], cols), usable)
+    _head_cutoff(iv, fc, usable)
+    return nothing
+end
+
 # The head model and what the calibration origins need.
 function _fit_head(iv::SplitConformal, fc::Forecaster, groups)
-    c, mh = iv.holdout, minhistory(fc)
+    mh = minhistory(fc)
     _check_rows(iv, fc, groups)
     usable, short = _prepare_all(fc, groups)
     _warn_short(fc, short)
     exog = _exogenous_history(fc, usable, groups)
-    cutoff, rs = _cutoff_rows(c, usable)
+    cutoff, rs = _head_cutoff(iv, fc, usable)
     rmap = Dict(p.id => r for (p, r) in zip(usable, rs))
-    _check_head(iv, fc, fc.strategy, usable, rs, cutoff)
     head_groups = [(id, row_subset(sub, 1:rmap[id]), rows[1:rmap[id]])
                    for (id, sub, rows) in groups if get(rmap, id, 0) > mh]
     head_tbl = _vcat_frames([g[2] for g in head_groups])
@@ -520,8 +543,7 @@ function _fold_train_rows(iv::SplitConformal, fc::Forecaster{M,S,Symbol}, groups
     usable = [(id=g[1], t=view(g[2][fc.time], 1:n))
               for (g, n) in zip(groups, ns) if n >= need]
     isempty(usable) && return kept
-    cutoff, rs = _cutoff_rows(c, usable)
-    _in_fold(() -> _check_head(iv, fc, fc.strategy, usable, rs, cutoff), k, origin)
+    _in_fold(() -> _head_cutoff(iv, fc, usable), k, origin)
     return kept
 end
 
