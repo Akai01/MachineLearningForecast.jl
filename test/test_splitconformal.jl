@@ -1295,7 +1295,10 @@ end
         head, E, st = @test_logs (:warn, "Direct(10): 1 series with fewer than 10 " *
                                   "training rows is left out of the step models " *
                                   "beyond their row count: unique_id=\"b\" " *
-                                  "(8 training rows)") cal(fw, d, 12)
+                                  "(8 training rows). Give each at least 10 " *
+                                  "training rows, drop them from the data, use " *
+                                  "Recursive(), or use Direct(n) with n ≤ 8.") cal(
+                                      fw, d, 12)
         @test length(E) == 2
         @test [s.n_train for s in head.series] == [48, 9]
     end

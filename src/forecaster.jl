@@ -372,7 +372,9 @@ function _warn_short_series(fc::Forecaster{M,S,Symbol}, s, frames, lens) where {
                   for (id, n) in first(short, 5)), ", ")
     @warn "Direct($(s.max_horizon)): $k series with fewer than $(s.max_horizon) " *
           "training rows $(k == 1 ? "is" : "are") left out of the step models beyond " *
-          "their row count: $names$(k > 5 ? ", …" : "")"
+          "their row count: $names$(k > 5 ? ", …" : ""). Give each at least " *
+          "$(s.max_horizon) training rows, drop them from the data, use Recursive(), " *
+          "or use Direct(n) with n ≤ $(minimum(last, short))."
     return nothing
 end
 

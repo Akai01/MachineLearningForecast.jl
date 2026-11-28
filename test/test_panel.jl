@@ -1160,10 +1160,13 @@
     end
 
     @testset "Direct warns once when a panel series is too short for a step model" begin
+        hint(d, m) = ". Give each at least $d training rows, drop them from the data, " *
+                     "use Recursive(), or use Direct(n) with n ≤ $m."
         kt = TestModels.KeepTrain
         fcd(model=kt(); lag=1, h=5) = mk(model, FeatureSet(Lag(lag)); strat=Direct(h))
         msg = "Direct(5): 1 series with fewer than 5 training rows is left out of the " *
-              "step models beyond their row count: unique_id=\"s2\" (3 training rows)"
+              "step models beyond their row count: unique_id=\"s2\" (3 training rows)" *
+              hint(5, 3)
 
         @testset "one short series: the message, and the numbers do not change" begin
             f = @test_logs (:warn, msg) fit(fcd(), makepanel(lens=(40, 4, 35)))
@@ -1199,12 +1202,14 @@
             names = join(("unique_id=\"s$k\" (3 training rows)" for k in 2:6), ", ")
             @test_logs (:warn,
                 "Direct(5): 7 series with fewer than 5 training rows are left out of " *
-                "the step models beyond their row count: $names, …") fit(fcd(), p)
+                "the step models beyond their row count: $names, …" *
+                hint(5, 3)) fit(fcd(), p)
             p6 = makepanel(lens=(40, fill(4, 5)...), levels=Tuple(1.0:6.0),
                            starts=fill(Date(2022, 1, 1), 6))
             @test_logs (:warn,
                 "Direct(5): 5 series with fewer than 5 training rows are left out of " *
-                "the step models beyond their row count: $names") fit(fcd(), p6)
+                "the step models beyond their row count: $names" *
+                hint(5, 3)) fit(fcd(), p6)
         end
 
         @testset "Int ids, a longer lag, one row short of the last step" begin
@@ -1212,7 +1217,8 @@
             p = (unique_id=[parse(Int, s[2:end]) for s in p.unique_id], ds=p.ds, y=p.y)
             @test_logs (:warn,
                 "Direct(5): 1 series with fewer than 5 training rows is left out of the " *
-                "step models beyond their row count: unique_id=2 (4 training rows)"
+                "step models beyond their row count: unique_id=2 (4 training rows)" *
+                hint(5, 4)
             ) fit(fcd(; lag=3), p)
         end
 
@@ -1249,10 +1255,10 @@
             fc = fcd(TestModels.LinAR(1.0, 0.0); h=20)
             wrn = (:warn, "Direct(20): 1 series with fewer than 20 training rows is " *
                           "left out of the step models beyond their row count: " *
-                          "unique_id=\"s2\" (9 training rows)")
+                          "unique_id=\"s2\" (9 training rows)" * hint(20, 9))
             wrn2 = (:warn, "Direct(20): 1 series with fewer than 20 training rows is " *
                            "left out of the step models beyond their row count: " *
-                           "unique_id=\"s2\" (19 training rows)")
+                           "unique_id=\"s2\" (19 training rows)" * hint(20, 19))
             r = @test_logs wrn wrn2 backtest(fc, p; horizon=5, initial=40, step=10)
             @test unique(r.forecasts.fold) == [1, 2]
         end

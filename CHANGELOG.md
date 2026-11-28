@@ -196,7 +196,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in hindsight and how well each validation score ranks the configurations.
 - A panel `Direct` fit warns when a series has fewer training rows than
   `max_horizon`; such a series is left out of the later step models, which
-  before happened silently.
+  before happened silently. The warning names the fixes: give each short series at least
+  `max_horizon` training rows, drop it from the data, use `Recursive()`, or use a
+  `Direct(n)` with `n` at most the fewest training rows among them.
 
 ### Changed
 
