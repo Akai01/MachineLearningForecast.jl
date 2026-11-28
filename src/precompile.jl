@@ -45,6 +45,22 @@ function _precompile_workload()
     cspp = ConformalSeasonalPool(12; freq=Month(1), id=:unique_id)
     forecast(fit(cspp, panel), 3; levels=(95,))
     backtest(cspp, panel; horizon=3, windows=2, levels=(95,), metrics=(crps,))
+    ts = collect(Date(2000, 1, 1):Month(1):Date(2009, 12, 1))
+    ys = [10 + sin(2π * i / 12) + i / 10 for i in eachindex(ts)]
+    long = (ds=ts, y=ys)
+    longp = (unique_id=[fill("a", 120); fill("b", 96)], ds=[ts; ts[25:120]],
+             y=[ys; ys[25:120] .+ 1])
+    sc = SplitConformal(holdout=60)
+    scf = Forecaster(_PrecompileMean(); features=feats, freq=Month(1), intervals=sc)
+    sf = fit(scf, long)
+    forecast(sf, 3; levels=(80, 95))
+    forecast_samples(sf, 3)
+    backtest(scf, long; horizon=3, windows=2, levels=(95,),
+             metrics=(crps, Coverage(95)))
+    scfp = Forecaster(_PrecompileMean(); features=feats, freq=Month(1), intervals=sc,
+                      id=:unique_id)
+    forecast(fit(scfp, longp), 3; levels=(95,))
+    backtest(scfp, longp; horizon=3, windows=2, levels=(95,), metrics=(crps,))
     return nothing
 end
 

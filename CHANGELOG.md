@@ -222,6 +222,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of 1.2 s. Loading is unchanged (+0.01 s). Precompiling the package, once per
   install or update, takes about 7 s longer (48 s instead of 41 s on a loaded
   machine with two cores).
+- The precompile workload now also runs `SplitConformal` (`fit`, `forecast` with `levels`,
+  `forecast_samples` and `backtest` with `levels`, for a single series and a panel). On
+  our machine (Julia 1.12.5), in a fresh session, the first `fit`, interval `forecast`,
+  `forecast_samples` and `backtest` together take 0.3 to 0.5 s instead of 6.9 to 7.0 s,
+  depending on whether the features match the workload. Loading is about the same
+  (+0.04 s). Precompiling the package, once per install or update, takes about 10 s
+  longer (56 s instead of 47 s, both measured again on the same two-core machine).
 - The error for a metric whose `metric_inputs` is not a known kind now names all three,
   `Point()`, `Scaled()` and `Samples()`.
 - `:sample` joins the column names a time or id column may not use (`forecast_samples`
