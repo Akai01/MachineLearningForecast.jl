@@ -472,6 +472,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A candidate from a user-defined `TuningStrategy`'s `ask!` with the key `:mean_score`,
+  `:std_score` or `:error` crashed `tune` with "duplicate field name in NamedTuple" after
+  the search; it is now recorded as failed, like any other unknown key.
 - A Float32 interval level such as `levels=Float32(99.9)` named its columns and
   metrics `lo_99_9000015258789`, `coverage_99_9000015258789` and so on, because
   widening to Float64 exposed the binary noise. A non-Float64 floating-point level

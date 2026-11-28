@@ -224,6 +224,9 @@ struct TuneResult
     best_fitted::FittedForecaster
 end
 
+# Keys reusing these would duplicate a column.
+const SCORE_COLUMNS = (:mean_score, :std_score, :error)
+
 _ncandidates(r::TuneResult) = length(r.table.mean_score)
 
 # Show only changed hyperparameters, so rows differ.
@@ -246,7 +249,7 @@ function Base.show(io::IO, ::MIME"text/plain", r::TuneResult)
     nfail = count(!ismissing, tbl.error)
     println(io, "TuneResult: $n candidate$(n == 1 ? "" : "s") evaluated" *
                 (nfail > 0 ? " ($nfail failed)" : ""))
-    paramkeys = [k for k in keys(tbl) if k ∉ (:mean_score, :std_score, :error)]
+    paramkeys = [k for k in keys(tbl) if k ∉ SCORE_COLUMNS]
     okidx = findall(ismissing, tbl.error)
     order = okidx[sortperm(collect(Float64, tbl.mean_score[okidx]))]
     println(io, "Top $(min(5, length(order))) candidates (lower is better):")
@@ -428,9 +431,9 @@ end
 function _tune_table(cands, means, stds, errors)
     ks = Symbol[]
     for c in cands, k in keys(c)
-        k in ks || push!(ks, k)
+        k in ks || k in SCORE_COLUMNS || push!(ks, k)
     end
-    names = Tuple(vcat(ks, [:mean_score, :std_score, :error]))
+    names = Tuple(vcat(ks, collect(SCORE_COLUMNS)))
     cols = Any[[haskey(c, k) ? c[k] : missing for c in cands] for k in ks]
     push!(cols, means); push!(cols, stds); push!(cols, errors)
     return NamedTuple{names}(Tuple(cols))

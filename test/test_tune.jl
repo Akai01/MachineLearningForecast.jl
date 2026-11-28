@@ -306,6 +306,32 @@ end
         end
     end
 
+    for name in (:mean_score, :std_score, :error)
+        @testset "a candidate key :$name is recorded as failed, not a column" begin
+            msg = "ArgumentError: cannot reconstruct Forecaster with unknown field " *
+                  ":$name; valid fields are :model, :features, :strategy, :transform."
+            for m in (DecisionTreeRegressor(max_depth=2, rng=StableRNG(1)),
+                      EvoTreeRegressor(nrounds=5))
+                fcm = Forecaster(m; features=FeatureSet(Lag(1)), freq=Day(1))
+                r = tune(fcm, df; tuner=ThirdPartyTuning.Replay(
+                             NamedTuple[(strategy=Recursive(),),
+                                        NamedTuple{(name,)}((1,))], 0),
+                         max_evals=2, horizon=14, initial=90)
+                @test ncand(r) == 2
+                @test ismissing(r.table.mean_score[2]) && r.table.error[2] == msg
+                @test ismissing(r.table.error[1]) && isfinite(r.table.mean_score[1])
+                @test r.best.strategy == Recursive()
+                @test keys(r.table) == (:strategy, :mean_score, :std_score, :error)
+                @test_throws "all 1 tuning candidates failed to evaluate" tune(
+                    fcm, df; tuner=ThirdPartyTuning.Fixed(NamedTuple{(name,)}((1,))),
+                    max_evals=1, horizon=14, initial=90)
+                @test_throws "candidate 1 ($name=1): $msg" tune(
+                    fcm, df; tuner=ThirdPartyTuning.Fixed(NamedTuple{(name,)}((1,))),
+                    max_evals=1, horizon=14, initial=90)
+            end
+        end
+    end
+
     @testset "a planned strategy of the wrong type is rejected before any fit" begin
         # StableRNG(1) draws the second grid value, then the first.
         cases = (((strategy=[:recursive, :direct],), "candidate 1 is :recursive",
