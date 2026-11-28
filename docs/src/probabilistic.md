@@ -1,15 +1,57 @@
 # Probabilistic forecasts
 
 This page shows how to get prediction intervals and predictive samples from
-[`ConformalSeasonalPool`](@ref), how the method works, and how to score the result. It
-marks our own choices as ours. The code blocks are plain Julia: they are not run when the
+[`SplitConformal`](@ref) and [`ConformalSeasonalPool`](@ref), how the methods work, and how
+to score the result. It marks our own choices as ours. Except in
+[Intervals for any model](@ref), the code blocks are plain Julia: they are not run when the
 documentation is built. Their output was produced with Julia 1.12.5, and the random draws
 can differ on other Julia versions (see [The draws and the random generator](@ref)).
 Sources are listed under [References](conventions.md#References).
 
-Today the package gives probabilistic forecasts in one shape: Conformal Seasonal Pools
-(CSP; Manokhin 2026), around the seasonal naive forecast. It trains nothing. Intervals
-around other models are not available yet.
+The package gives probabilistic forecasts in two shapes. Conformal Seasonal Pools (CSP;
+Manokhin 2026) work around the seasonal naive forecast and train nothing. The next section
+shows [`SplitConformal`](@ref), which gives intervals around any model; the rest of this
+page covers CSP.
+
+## Intervals for any model
+
+The code blocks in this section are run when the documentation is built, and the output
+shown is what they print. Any model can be the base model of a [`Forecaster`](@ref). Add
+`intervals=SplitConformal(holdout=60)` to get intervals from the errors of its last 60
+rows. This is a monthly series of 240 rows with a yearly cycle and some noise (no
+randomness is involved in building it), forecast with a small decision tree:
+
+```@setup sc
+using MachineLearningForecast, Dates, Random
+using MLJDecisionTreeInterface: DecisionTreeRegressor
+
+msg(f) = try f(); catch e; e isa ArgumentError ? e.msg : rethrow() end
+
+t = collect(Date(2000, 1, 1):Month(1):Date(2019, 12, 1))
+y = [50 + 10 * sin(2π * i / 12) + sin(i^2) for i in 1:240]
+df = (ds = t, y = y)
+```
+
+```@example sc
+model = DecisionTreeRegressor(max_depth = 4, rng = Random.Xoshiro(1))
+f = Forecaster(model; features = FeatureSet(Lag(1), Lag(12)), freq = Month(1),
+               intervals = SplitConformal(holdout = 60))
+fitted = fit(f, df)
+fcast = forecast(fitted, 12; levels = (80, 95))
+
+keys(fcast)
+```
+
+```@example sc
+r1(x) = round.(x[1:3]; digits = 1)
+(lo_95 = r1(fcast.lo_95), y_hat = r1(fcast.y_hat), hi_95 = r1(fcast.hi_95))
+```
+
+`holdout = 60` did three things. The last 60 rows measured the errors of the model. The
+forecast comes from the model fitted on the other 180 rows, so its `y_hat` differs from a
+forecaster without `intervals`. A call of 12 steps has `K = 60 - 12 + 1 = 49` errors at
+every step, and the interval at each level is read from them. The arguments, the refusals
+and the limits of the method are in the docstring of [`SplitConformal`](@ref).
 
 ## A worked example
 
