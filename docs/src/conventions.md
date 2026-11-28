@@ -18,7 +18,10 @@ not change. `backtest` fits each fold, including its target transform, on the
 rows up to the fold's origin only. The pools and samples of
 [`ConformalSeasonalPool`](@ref) are built from the fitted training window only, so a
 `backtest` fold's intervals and sample scores never see its actuals; a test changes the
-values after fold 1's test window and checks that nothing in fold 1 moves.
+values after fold 1's test window and checks that nothing in fold 1 moves. With
+[`SplitConformal`](@ref) a fold fits its head model and calibrates it on the fold's own
+rows, and the head sees nothing after the earliest holdout start of any series it
+calibrates, so it never sees the rows that measure its errors; the same test runs for it.
 
 One case is yours to keep: a [`CustomFeature`](@ref) function must read only
 the history it is given. A function that reads a captured series or
@@ -117,11 +120,13 @@ least as accurate on stationary data (Marcellino, Stock & Watson 2006). Compare 
 
 ## Probabilistic forecasts
 
-[`ConformalSeasonalPool`](@ref) and the `levels` keyword of [`forecast`](@ref) and
+[`SplitConformal`](@ref) (intervals around any model) and [`ConformalSeasonalPool`](@ref)
+(the seasonal naive forecast) with the `levels` keyword of [`forecast`](@ref) and
 [`backtest`](@ref) give intervals and predictive samples. Levels are percentages in (1,
 100), never fractions; `y_hat` stays the point forecast; the draws are reproducible on the
-same Julia version, and every series (and fold) starts from a copy of the same generator;
-sample scores pool the rows of a fold; the method has no coverage guarantee.
+same Julia version, and every series (and fold) starts from a copy of the same generator
+(`SplitConformal` has no generator: its samples are deterministic error paths);
+sample scores pool the rows of a fold; neither method has a coverage guarantee.
 [Probabilistic forecasts](probabilistic.md) gives the details, a worked example and the
 choices that are ours.
 
@@ -363,6 +368,10 @@ summarize(backtest(snaive, df; horizon = 14, windows = 3, metrics = (mae, smape)
   forecasting models: an empirical study on performance estimation methods.
   *Machine Learning*, 109(11), 1997–2028.
   <https://doi.org/10.1007/s10994-020-05910-7>
+- Chernozhukov, V., Wüthrich, K., & Zhu, Y. (2018). Exact and robust conformal inference
+  methods for predictive machine learning with dependent data. *Conference On Learning
+  Theory (COLT 2018)*, PMLR 75, 732–749.
+  <https://proceedings.mlr.press/v75/chernozhukov18a.html>
 - Chevillon, G. (2007). Direct multi-step estimation and forecasting. *Journal of
   Economic Surveys*, 21(4), 746–785.
   <https://doi.org/10.1111/j.1467-6419.2007.00518.x>
@@ -387,6 +396,13 @@ summarize(backtest(snaive, df; horizon = 14, windows = 3, metrics = (mae, smape)
 - Hyndman, R. J., & Koehler, A. B. (2006). Another look at measures of forecast
   accuracy. *International Journal of Forecasting*, 22(4), 679–688.
   <https://doi.org/10.1016/j.ijforecast.2006.03.001>
+- Lee, Y. S., & Scholtes, S. (2014). Empirical prediction intervals revisited.
+  *International Journal of Forecasting*, 30(2), 217–234.
+  <https://doi.org/10.1016/j.ijforecast.2013.07.018>
+- Lei, J., G'Sell, M., Rinaldo, A., Tibshirani, R. J., & Wasserman, L. (2018).
+  Distribution-free predictive inference for regression. *Journal of the American
+  Statistical Association*, 113(523), 1094–1111.
+  <https://doi.org/10.1080/01621459.2017.1307116>
 - M Open Forecasting Center (2020). *The M5 competition: competitors' guide*.
   University of Nicosia.
   <https://github.com/Mcompetitions/M5-methods/blob/master/M5-Competitors-Guide.pdf>
@@ -403,6 +419,13 @@ summarize(backtest(snaive, df; horizon = 14, windows = 3, metrics = (mae, smape)
 - Papadopoulos, H., Proedrou, K., Vovk, V., & Gammerman, A. (2002). Inductive confidence
   machines for regression. In *Machine Learning: ECML 2002*, LNCS 2430, 345–356.
   Springer. <https://doi.org/10.1007/3-540-36755-1_29>
+- Vovk, V., Petej, I., Nouretdinov, I., Manokhin, V., & Gammerman, A. (2020).
+  Computationally efficient versions of conformal predictive distributions.
+  *Neurocomputing*, 397, 292–308. <https://doi.org/10.1016/j.neucom.2019.10.110>
+- Williams, W. H., & Goodman, M. L. (1971). A simple method for the construction of
+  empirical confidence limits for economic forecasts. *Journal of the American
+  Statistical Association*, 66(336), 752–754.
+  <https://doi.org/10.1080/01621459.1971.10482340>
 - Zamo, M., & Naveau, P. (2018). Estimation of the continuous ranked probability score
   with limited information and applications to ensemble weather forecasts. *Mathematical
   Geosciences*, 50(2), 209–234. <https://doi.org/10.1007/s11004-017-9709-7>

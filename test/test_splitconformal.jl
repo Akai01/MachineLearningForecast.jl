@@ -2926,9 +2926,9 @@ end
         @test !occursin("cannot scale the head rows", tdoc)
         @test !occursin("An error that only the calibration finds", tdoc)
         @test !occursin("cannot be fitted and calibrated", tdoc)
-        @test occursin("no longer calibrated by construction (Vovk et al. 2020, " *
+        @test occursin("no longer provably calibrated (Vovk et al. 2020, " *
                        "Algorithm 3)", tdoc)
-        @test !occursin("provably", tdoc)
+        @test !occursin("calibrated by construction", tdoc)
         @test !occursin("refit on all of `data`", tdoc)
         rdoc = replace(string(@doc(TuneResult)), r"\s+" => " ")
         @test !occursin("refit on ALL of the data", rdoc)

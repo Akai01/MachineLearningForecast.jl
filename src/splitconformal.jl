@@ -45,10 +45,19 @@ normal errors up to about 2 points above `L` at 80 % with small `K`, and about h
 point at 95 % near `K = 50`, less as `K` grows (our check). Time series are in general not
 exchangeable. Theory for overlapping scores exists only as asymptotic results:
 consistency of the empirical quantile for stationary ergodic series, and a central limit
-result under mixing (Lee and Scholtes 2014; Chernozhukov, Wuthrich and Zhu 2018). None
+result under mixing (Lee and Scholtes 2014; Chernozhukov, Wüthrich and Zhu 2018). None
 gives a distribution-free guarantee for finite `K`, and Lee and Scholtes analyse a
 forecaster refitted on a fixed window at every origin, not one head model. Measure
 coverage by step with [`backtest`](@ref) and [`Coverage`](@ref).
+
+In our simulations (known generating processes, `n` = 240 and 400, 200 replications per
+cell (960 for the seasonal error scale); no real-data check), on a short-memory series
+(AR(0.5) errors) with at least 100 errors the 95 % interval one step ahead covered 0.94 to
+0.95 for gradient-boosted trees, single trees and a correctly specified linear model, and
+the 80 % interval 0.79 to 0.81 (a linear model that cannot represent the season covered
+0.96 and 0.82). At 12 steps coverage at 95 % was 0.93 to 0.96 for the same models; a linear
+model that cannot represent the season covered 0.90 at 12 steps, with a wide spread
+between fits.
 
 The coverage of one fit is random given its calibration set: its standard deviation is
 about 0.033 at `K = 40` and 0.015 at `K = 200` for a 95 % interval (our computation), so
@@ -66,14 +75,19 @@ There is no default rule. Give each series at least `need(L) + h - 1` rows for t
 |  24 |   32 |   42 |   62 |
 
 A larger `holdout` gives a better pool of errors and a weaker model, because the head
-model sees fewer rows. For a start, borrowed from accuracy-estimation and i.i.d.
-sources and not measured here for your model: 20 to 30 % of the series, never fewer rows
-than the table. Keep the head model's rows well above the feature set's history. A series
-that is too short is refused, and the message names the fix.
+model sees fewer rows. For a start take 20 to 30 % of the series, never fewer rows than
+the table. In our simulations (`n` = 240, untuned trees, a short-memory series) that share
+gave a better interval score and a better point forecast than 50 % or more (interval score
+at 80 % about 2 to 5 % lower, mean squared error about 5 to 10 % lower than at 50 %;
+coverage unchanged). Keep the head model's rows well above the feature set's history. A
+series that is too short is refused, and the message names the fix.
 
 Under `Recursive`, the calibration costs about `holdout^2 / 2` predict rows per series and
 stores `8 holdout (holdout - 8)` bytes per series (25 MB per 1000 series at 60, 307 MB at
-200).
+200). In our runs, `fit` with `holdout = 100` on 100 series of 300 rows took about 0.4 to
+0.8 s under `Recursive` (0.06 to 0.1 s without intervals) and the process stayed under
+0.9 GB; at `holdout = 200` it took 1.8 to 3.5 s. These times come from a shared two-core
+machine and are not a promise.
 
 # Differences from `ConformalSeasonalPool`
 
@@ -85,21 +99,32 @@ origin. `PoolIntervals` follows the paper and does not refuse a small pool;
 
 # Limits
 
-- The method assumes that the errors in the holdout resemble the errors of the forecast.
-  A trending or seasonal series needs a [`TargetTransform`](@ref) such as
+- The method assumes that the errors in the holdout resemble the errors of the forecast. A
+  trending or seasonal series needs a [`TargetTransform`](@ref) such as
   [`Difference`](@ref) or [`LastScale`](@ref) first, as Lee and Scholtes (2014) require
-  stationary data. A level shift in the holdout is not followed. A transform's state is
-  fitted on all rows while the head model was trained under the state of the earlier
-  rows; the errors include that.
+  stationary data. Trees do not extrapolate: in our simulations, on a series with a trend
+  or a random walk with drift, without a `Difference` or `LastScale` transform, with a
+  holdout of half the series (`n` = 240) 95 % intervals covered 0.62 to 0.81 at 1 to 12
+  steps, and 0.46 to 0.56 at 24 steps (a random walk, `n` = 400, holdouts 63 and 183);
+  shorter holdouts covered more, and coverage fell as the holdout grew. With
+  `Difference(1)` or `LastScale(12)` at the half-series holdout they covered 0.94 to 0.95
+  at one step and 0.89 to 0.96 at 12. A level shift in the holdout is not followed: in our
+  simulations, without a transform, it reduced 80 % coverage to 0.57 to 0.69 and 95 %
+  coverage to 0.88 to 0.93 at 3 and 12 steps. A transform's state is fitted on all rows
+  while the head model was trained under the state of the earlier rows; the errors include
+  that.
 - At long horizons coverage falls short for persistent series. In our simulations with
-  known-parameter models (95 %, `h = 12`), the expected coverage is about 0.80 at
-  `K = 40`, 0.87 at 80 and 0.91 at 160 for a random walk; 0.83, 0.89 and 0.92 for
-  AR(0.9); 0.93, 0.94 and 0.95 for AR(0.5); and no shortfall for independent errors. For
-  a random walk the shortfall is about `0.5 (h - 1) / K`, our own fit; it depends on the
-  persistence of the series. `K >= 10 (h - 1)` leaves a shortfall of about 5 points and
-  `K >= 25 (h - 1)` about 2 in that case. The coverage of one fit also varies more
-  (standard deviation 0.127 at `K = 40` for the random walk against 0.033 for independent
-  errors). There is no warning at run time.
+  fitted models (95 %, `h = 12`), a linear model on a random walk with drift covered 0.80
+  to 0.84 at `K` = 40 to 52, 0.86 at 80, 0.82 to 0.85 at 109 and 0.88 at 160 to 172; on
+  AR(0.9) the models covered 0.83 to 0.89 at `K` = 40, 0.88 to 0.92 at 80 and 0.92 to 0.94
+  at 160. With known parameters, AR(0.5) covered 0.93, 0.94 and 0.95 at those `K`, and
+  independent errors showed no shortfall. For a random walk the shortfall matches
+  `0.5 (h - 1) / K`, our own fit, up to `K` of about 50, and is about twice that at `K` of
+  100 or more, so a larger `holdout` repairs it only slowly (13 points short at `K` = 40,
+  7 at `K` = 160 for a linear model); it depends on the persistence of the series. The
+  coverage of one fit also varies more (standard deviation 0.11 to 0.12 at `K = 40` for a
+  linear model on the random walk against 0.033 for independent errors). There is no
+  warning at run time.
 - The errors use the realised values of `Exogenous` columns, so for covariates that are
   not known in advance the intervals are too narrow by the error of forecasting them (see
   [`backtest`](@ref)). The calibration rejects `missing` in every input column of an
@@ -112,18 +137,24 @@ origin. `PoolIntervals` follows the paper and does not refuse a small pool;
   for every series: leave out the series that ends earliest (under `Direct` the refusal
   names it) or lower `holdout`; trimming the later series does not help. A fold of a
   [`backtest`](@ref) that drops a series too short to calibrate trains on fewer series.
-  Coverage is correlated across series.
+  Coverage is correlated across series. In our simulations, with the common cutoff, coverage
+  by series was within about 1 point of the aligned case when the series ends differed by
+  up to 24 steps with `holdout` 60 and 120 (trees); larger spreads were not tested.
 - `show` of the fitted forecaster and `SeriesState.n_train` report the history length,
   not the rows the head model was fitted on.
 - An error scale that depends on the season gives uneven coverage by month, though the
-  average is near `L`. Intervals of sums over steps, such as annual totals, are the least
-  reliable use and need `K` well above `need(L)`. The lower bound can fall below zero for
-  positive data.
+  average is near `L`: in our simulations 95 % coverage was between 0.89 and 0.995 by
+  calendar month while the average was 0.95 (80 %: 0.68 to 0.94). Intervals of sums over
+  steps, such as annual totals, are the least reliable use and need `K` well above
+  `need(L)`: the 12-step sums from the error paths covered about 0.90 at the 95 % level
+  for a short-memory series and for AR(0.9) at `K` = 109 (0.84 for a linear model on a
+  random walk, 0.56 to 0.60 for trees), against 0.50 to 0.83 for sums that treat the
+  errors as independent. The lower bound can fall below zero for positive data.
 - [`crps`](@ref) on the `K` atoms is the CRPS of the crisp predictive distribution. Its
   plug-in form is biased upward by a factor of about `(K + 1) / K` (1.2, 1.1 and 1.025 at
   `K` = 5, 10 and 40), so compare different `K` with [`fair_crps`](@ref).
 - [`tune`](@ref) chooses candidates on rows that include the holdout, so the chosen
-  forecaster is no longer calibrated by construction.
+  forecaster is no longer provably calibrated (Vovk et al. 2020, Algorithm 3).
 
 # Example
 ```julia

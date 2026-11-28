@@ -305,7 +305,7 @@ calibration prefix) is recorded as failed before any fit. An error that only fit
 forecasting the model finds, such as a non-finite calibration forecast or a model error on
 the head rows, still stops `tune` when the best spec is fitted. Choosing candidates on
 rows that include the holdout uses the calibration data, so the chosen forecaster is no
-longer calibrated by construction (Vovk et al. 2020, Algorithm 3).
+longer provably calibrated (Vovk et al. 2020, Algorithm 3).
 
 # Example
 ```julia

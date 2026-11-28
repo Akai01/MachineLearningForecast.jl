@@ -190,12 +190,25 @@ r = backtest(csp, df; horizon = 12, windows = 3, levels = (95,),
 summarize(r)
 ```
 
-The method has no coverage guarantee: the paper reports coverage as an empirical property
-(a mean of 0.89 at the nominal 0.95 on its benchmark), so check it on your data with
-`Coverage(95)` in a `backtest`. The draws of different steps are independent, so they are
-not paths. [Probabilistic forecasts](docs/src/probabilistic.md) explains the method, the
-levels, the random draws, the scores and our choices. Intervals around other models are
-not available yet.
+The method has no coverage guarantee: the paper reports coverage as an empirical property (a
+mean of 0.89 at the nominal 0.95 on its benchmark), so check it on your data with
+`Coverage(95)` in a `backtest`. Our own runs on three public datasets (the Monash archive,
+seed 42) gave a mean coverage at the nominal 0.95 of 0.965 on electricity and 0.997 on
+traffic (hourly, the first 10 series, 6 windows of 24 steps; the means of ten seeds are
+0.967 and 0.996), and 0.89 on M3 monthly (the 1088 series with at least 24 rows before the
+first origin, 3 windows of 18 steps, scored one series at a time) or 0.87 (all 1399 dated
+series as one panel, pooled). The draws of different steps are independent, so they are not
+paths. [Probabilistic forecasts](docs/src/probabilistic.md) explains the method, the levels,
+the random draws, the scores and our choices.
+
+`SplitConformal(holdout=c)` gives intervals and samples for any MLJ model: pass
+`intervals=SplitConformal(holdout=60)` to a `Forecaster`. The last 60 rows of each series
+measure the model's own errors, the forecast comes from the model fitted without them, and
+the errors give `lo_<L>`/`hi_<L>` columns, error paths for `forecast_samples`, and sample
+scores in `backtest`. It works with any model, features, strategy, transform and panel,
+and it refuses a level the errors cannot support. It has no coverage guarantee either.
+[The usage guide](docs/src/probabilistic.md#intervals-for-any-model) has a recipe for each
+use.
 
 ## Hyperparameter tuning
 
@@ -266,7 +279,8 @@ result = tune(fc, df;
 
 result.table         # scores for every candidate (columntable)
 result.best          # the winning Forecaster spec
-result.best_fitted   # the winner refit on all data, ready to forecast
+result.best_fitted   # the winner refit on all data, ready to forecast (a SplitConformal
+                     # winner: its head, fitted before the holdout and calibrated)
 ```
 
 `tuner=GridSearch()` (default) takes the Cartesian product;

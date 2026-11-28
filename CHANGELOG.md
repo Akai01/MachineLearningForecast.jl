@@ -8,6 +8,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Usage guide "Intervals for any model" in the "Probabilistic forecasts" page: thirteen
+  recipes for `SplitConformal` (choosing `holdout`, levels, horizons, the refusals and their
+  fixes, panels, `Direct`, a target transform, exogenous inputs, samples, `backtest`, `tune`
+  and the choice against `ConformalSeasonalPool`), a reference table and a section on what
+  is not promised, with output that the documentation build produces. Simulation numbers
+  are marked as ours in the `SplitConformal` docstring and the page. The README gains a
+  `SplitConformal` paragraph and our measured coverage of `ConformalSeasonalPool` on three
+  public datasets, "Leakage and conventions" names `SplitConformal`, and the references
+  gain five entries.
 - `tune` accepts a `SplitConformal` forecaster. Candidates are ranked by the published
   (head) forecasts and `best_fitted` is the calibrated head. A candidate whose rows `fit`
   would refuse (too few rows, a `Direct` head too short for its `max_horizon`, a missing
@@ -16,7 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   finds, such as a non-finite calibration forecast or a model error on the head rows,
   still stops `tune` when the best spec is fitted. Choosing candidates on rows that
   include the holdout uses the calibration data, so the chosen forecaster is no longer
-  calibrated by construction.
+  provably calibrated.
 - `backtest` accepts a `SplitConformal` forecaster. Every fold fits and calibrates the
   published head on the fold's own rows, with or without `levels`, so `y_hat` does not
   depend on `levels`; a fold costs the model fits of a plain fit, and `levels` or a samples
