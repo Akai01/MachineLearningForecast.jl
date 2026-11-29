@@ -483,6 +483,66 @@
         @test tbl == same && model == keep
     end
 
+    @testset "fit records the origin: the timestamp of the first z value" begin
+        dm = (ds=collect(Date(2020, 1, 1):Month(1):Date(2022, 12, 1)), y=Float64.(1:36))
+        dh = (ds=collect(DateTime(2020, 1, 1):Hour(1):DateTime(2020, 1, 2)),
+              y=Float64.(1:25))
+        for m in (TestModels.LinAR(1.0, 0.0), DecisionTreeRegressor(max_depth=2,
+                                                                    rng=StableRNG(1)))
+            fc(; freq=Day(1), kw...) = Forecaster(m; features=FeatureSet(Lag(1)), freq,
+                                                  kw...)
+            f = fit(fc(), df)
+            @test f.origin == t[1]
+            @test f.origin isa Date
+            @test :origin in propertynames(f)
+            # A row-dropping transform moves it to the first z value.
+            @test fit(fc(transform=Difference(12)), df).origin == t[13]
+            @test fit(fc(transform=TransformChain(Difference(2), LastScale(3))),
+                      df).origin == t[3]
+            # A transform that drops rows it did not declare, too.
+            @test fit(fc(transform=TestModels.UnderDeclared(3, 1)), df).origin == t[4]
+            @test fit(fc(strategy=Direct(3)), df).origin == t[1]
+            # The step0 of a single series does not change.
+            @test only(f.series).step0 == 0
+            @test only(fit(fc(transform=Difference(12)), df).series).step0 == 0
+            fd = fit(fc(freq=Month(1)), dm)
+            @test fd.origin == Date(2020, 1, 1)
+            fdt = fit(fc(freq=Hour(1)), dh)
+            @test fdt.origin isa DateTime
+            @test fdt.origin == DateTime(2020, 1, 1)
+        end
+        # Forecasts do not change.
+        f = fit(Forecaster(TestModels.LinAR(1.0, 0.0); features=FeatureSet(Lag(1)),
+                           freq=Day(1)), df)
+        @test forecast(f, 3).y_hat == [60.0, 60.0, 60.0]
+    end
+
+    @testset "FittedForecaster constructors default origin and calibration" begin
+        C = MachineLearningForecast
+        f = fit(Forecaster(TestModels.LinAR(1.0, 0.0); features=FeatureSet(Lag(1)),
+                           freq=Day(1)), df)
+        g4 = C.FittedForecaster(f.spec, f.models, f.series, f.feature_names)
+        @test g4.origin === nothing
+        @test isempty(getfield(g4, :calibration))
+        @test typeof(g4) == typeof(C.FittedForecaster(f.spec, f.models, f.series,
+                                                      f.feature_names, Matrix{Float64}[],
+                                                      nothing))
+        E = [fill(1.0, 2, 2)]
+        g5 = C.FittedForecaster(f.spec, f.models, f.series, f.feature_names, E)
+        @test g5.origin === nothing
+        @test getfield(g5, :calibration) === E
+        g6 = C.FittedForecaster(f.spec, f.models, f.series, f.feature_names, E, t[1])
+        @test g6.origin == t[1]
+        @test typeof(g6).parameters[3] === Date
+        @test forecast(g4, 3).y_hat == forecast(f, 3).y_hat
+        # A bad call must not recurse into a stack overflow.
+        @test_throws MethodError C.FittedForecaster(1, 2, 3, 4)
+        @test_throws MethodError C.FittedForecaster(f.spec, f.models, f.series, "names")
+        @test_throws MethodError C.FittedForecaster(f.spec, f.models, f.series,
+                                                    f.feature_names, "calibration")
+        @test_throws MethodError C.FittedForecaster(1, 2, 3, 4, 5)
+    end
+
     @testset "forecast allocates its buffers once, not per step" begin
         M = MachineLearningForecast
         bytes(f, args...) = (f(args...); @allocated f(args...))

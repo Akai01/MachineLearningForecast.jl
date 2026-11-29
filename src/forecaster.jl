@@ -407,12 +407,15 @@ _predict(t::TrainedModel{<:MLJModelInterface.Probabilistic}, X) =
 The result of [`fit`](@ref): the immutable spec plus everything needed to
 forecast: the trained models (one for [`Recursive`](@ref), `max_horizon` for
 [`Direct`](@ref)), the training target history (needed to compute lag features
-at forecast time), the first/last training timestamps, and the stable feature
-column order. Use with [`forecast`](@ref).
+at forecast time), the first/last training timestamps, the stable feature
+column order, and the origin. Use with [`forecast`](@ref).
 
 `fitted.models` holds the trained models, each with the trained copy of the
 spec's model as `.model` and its MLJ fitresult as `.fitresult`.
-`fitted.series` holds one [`SeriesState`](@ref) per series. For a single
+`fitted.series` holds one [`SeriesState`](@ref) per series. `fitted.origin` is the
+timestamp of the first transformed value (the first row the features can use) of the
+earliest series at fit time, the zero of the step counter that `Fourier` and custom
+features read; it is `nothing` for a forecaster built by hand without one. For a single
 series, `fitted.y_history`, `fitted.t_last`, `fitted.t_start` and
 `fitted.n_train` read its one state directly; on a panel they throw an
 `ArgumentError` pointing at `fitted.series`.
@@ -422,21 +425,25 @@ series, `fitted.y_history`, `fitted.t_last`, `fitted.t_start` and
 fitted = fit(fc, df)
 fitted.models        # the trained model(s)
 fitted.series        # one SeriesState per series
+fitted.origin        # the timestamp of the first transformed value
 fitted.t_last        # single series only: the last training timestamp
 forecast(fitted, 28)
 ```
 """
-struct FittedForecaster{F<:Forecaster,T<:TrainedModel}
+struct FittedForecaster{F<:Forecaster,T<:TrainedModel,O}
     spec::F
     models::Vector{T}
     series::Vector{SeriesState}
     feature_names::Vector{Symbol}
     calibration::Vector{Matrix{Float64}}
+    origin::O
 end
 
-# Only SplitConformal fits fill the triangle.
+# Not defaults: a defaulted method recurses on bad types.
 FittedForecaster(spec, models, series, feature_names) =
-    FittedForecaster(spec, models, series, feature_names, Matrix{Float64}[])
+    FittedForecaster(spec, models, series, feature_names, Matrix{Float64}[], nothing)
+FittedForecaster(spec, models, series, feature_names, calibration) =
+    FittedForecaster(spec, models, series, feature_names, calibration, nothing)
 
 # Panels have no single history; refuse, don't guess.
 const _SERIES_PROPS = (:y_history, :t_last, :t_start, :n_train, :z_history,
@@ -520,7 +527,7 @@ function _prepare_series(fc::Forecaster, id, sub::NamedTuple, rows)
     end
 end
 
-# Check the raw length before a transform can fail.
+# Raw length before a transform can fail, then after it.
 function _prepare_all(fc::Forecaster{M,S,Nothing}, groups) where {M,S}
     id, sub, rows = only(groups)
     n = nrows(sub)
@@ -532,12 +539,20 @@ function _prepare_all(fc::Forecaster{M,S,Nothing}, groups) where {M,S}
             "only $n rows. Provide at least $(minhistory(fc) + 1) rows or reduce " *
             "$(_reduce_hint(fc))."))
     end
-    return [_prepare_series(fc, id, sub, rows)], Tuple{Any,Int}[]
+    p = _prepare_series(fc, id, sub, rows)
+    nz, mh = nrows(p.tz), minhistory(fc.features)
+    nz ≤ mh && throw(ArgumentError(
+        "not enough data: the feature set needs $mh history rows before the first " *
+        "usable training row, but the data has only $nz rows after the transform, " *
+        "which dropped $(n - nz) of the $n rows and declares " *
+        "$(dropped_rows(fc.transform)) in `dropped_rows`. Provide at least " *
+        "$(n - nz + mh + 1) rows (if the transform always drops $(n - nz)), reduce " *
+        "lags/windows, or make `dropped_rows` return the rows the transform drops."))
+    return [p], Tuple{Any,Int}[]
 end
 
-# A transform can empty a single series: no origin.
-_fit_origin(::Forecaster{M,S,Nothing}, usable) where {M,S} = nothing
-_step0(fc, tz, ::Nothing) = 0
+_fit_origin(fc::Forecaster{M,S,Nothing}, usable) where {M,S} =
+    only(usable).tz[fc.time][1]
 _step0(fc, tz, origin) = _steps_between(origin, tz[fc.time][1], fc.freq)
 
 function _fit_series(fc::Forecaster, p, origin)
@@ -573,7 +588,8 @@ function _fit_point(fc::Forecaster, tbl::NamedTuple, base)
     for fr in frames
         push!(states, fr.state)
     end
-    return FittedForecaster(fc, models, states, outputnames(fc.features))
+    return FittedForecaster(fc, models, states, outputnames(fc.features),
+                            Matrix{Float64}[], origin)
 end
 
 """

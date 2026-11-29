@@ -1796,12 +1796,13 @@ end
 
     @testset "the triangle is a hidden field" begin
         d = mkdata(40)
-        public = (:spec, :models, :series, :feature_names, :y_history, :t_last,
-                  :t_start, :n_train, :z_history, :transform_state)
-        private = (:spec, :models, :series, :feature_names, :calibration, :y_history,
-                   :t_last, :t_start, :n_train, :z_history, :transform_state)
+        public = (:spec, :models, :series, :feature_names, :origin, :y_history,
+                  :t_last, :t_start, :n_train, :z_history, :transform_state)
+        private = (:spec, :models, :series, :feature_names, :calibration, :origin,
+                   :y_history, :t_last, :t_start, :n_train, :z_history,
+                   :transform_state)
         @test fieldnames(C.FittedForecaster) ==
-              (:spec, :models, :series, :feature_names, :calibration)
+              (:spec, :models, :series, :feature_names, :calibration, :origin)
         @test fieldnames(Forecaster) == (:model, :features, :strategy, :freq, :target,
                                          :time, :id, :transform, :intervals)
         csp = ConformalSeasonalPool(12; freq=Day(1))
@@ -1824,6 +1825,42 @@ end
         f = fit(mk(MeanModel()), d)
         g = C.FittedForecaster(f.spec, f.models, f.series, f.feature_names)
         @test isempty(triangle(g)) && g.spec === f.spec
+        @test g.origin === nothing
+    end
+
+    @testset "the head's origin is the fitted forecaster's origin" begin
+        c = 12
+        d = mkdata(40)
+        f = fit(mk(MeanModel(); c), d)
+        @test f.origin == d.ds[1] && f.origin isa Date
+        @test f.origin == fit(mk(MeanModel()), d).origin
+        # The head's origin is published.
+        fd = fit(mk(MeanModel(); c, transform=Difference(2)), d)
+        @test fd.origin == d.ds[3]
+        @test only(fd.series).step0 == 0
+        for strat in (Recursive(), Direct(3))
+            @test fit(mk(LinAR(0.5, 1.0); c, strat), d).origin == d.ds[1]
+        end
+        # A panel: the earliest first z of the head's series.
+        day(k) = Date(2020, 1, 1) + Day(k - 1)
+        ids = [fill("a", 50); fill("b", 40)]
+        pd = (unique_id=ids, ds=[day.(1:50); day.(11:50)],
+              y=[[8 + mod(7i, 16) / 4 for i in 1:50]; [9 + mod(5i, 16) / 4 for i in 1:40]])
+        fp = fit(mk(MeanModel(); c, id=:unique_id), pd)
+        @test fp.origin == day(1)
+        @test [s.step0 for s in fp.series] == [0, 10]
+        fpd = fit(mk(MeanModel(); c, id=:unique_id, transform=Difference(2)), pd)
+        @test fpd.origin == day(3)
+        @test [s.step0 for s in fpd.series] == [0, 10]
+        # A late series is published without moving it.
+        late = (unique_id=[ids; fill("c", 15)], ds=[pd.ds; day.(36:50)],
+                y=[pd.y; [7 + mod(3i, 16) / 4 for i in 1:15]])
+        fl = fit(mk(MeanModel(); c, id=:unique_id), late)
+        @test fl.origin == day(1)
+        @test length(fl.series) == 3
+        # A backtest fold fits the head too.
+        tbl = C.normalize_table(d)
+        @test C._fit_fold(f.spec.intervals, f.spec, tbl, 1:40).origin == d.ds[1]
     end
 
     @testset "the spec carries no stale triangle" begin

@@ -518,14 +518,14 @@ _require_intervals(::SplitConformal, who) = nothing
 # The head publishes: no final fit on all rows.
 function _fit_spec(iv::SplitConformal, fc, tbl, base)
     head, E, states = _calibrate(iv, fc, _series_groups(fc, tbl, base))
-    return FittedForecaster(fc, head.models, states, head.feature_names, E)
+    return FittedForecaster(fc, head.models, states, head.feature_names, E, head.origin)
 end
 
 # A fold needs the published head, not the triangle.
 function _fit_fold(iv::SplitConformal, fc, tbl, base)
     head, usable, step0s, _ = _fit_head(iv, fc, _series_groups(fc, tbl, base))
     return FittedForecaster(fc, head.models, _published_states(usable, step0s),
-                            head.feature_names)
+                            head.feature_names, Matrix{Float64}[], head.origin)
 end
 
 function _sample_matrices(iv::SplitConformal, f::FittedForecaster, preds)

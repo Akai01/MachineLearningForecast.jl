@@ -237,6 +237,24 @@ import MachineLearningForecast as M
         @test fit(fc_single(TestModels.LinAR(1.0, 0.0);
                             transform=TestModels.QuietDrop(3)), single(5)) isa
               FittedForecaster
+        # The text names the rows the transform dropped.
+        fq = fc_single(TestModels.LinAR(1.0, 0.0); transform=TestModels.QuietDrop(3))
+        prep(d) = M._prepare_all(fq, M._series_groups(fq, M.normalize_table(d)))
+        msg(nz, n, d) = "not enough data: the feature set needs 1 history rows before " *
+                        "the first usable training row, but the data has only $nz rows " *
+                        "after the transform, which dropped 3 of the $n rows and " *
+                        "declares $d in `dropped_rows`. Provide at least 5 rows (if " *
+                        "the transform always drops 3), reduce lags/windows, or make " *
+                        "`dropped_rows` return the rows the transform drops."
+        @test_throws msg(1, 4, 0) prep(single(4))
+        @test_throws msg(1, 4, 0) fit(fq, single(4))
+        @test_throws msg(0, 3, 0) prep(single(3))
+        usable, short = prep(single(5))
+        @test length(only(usable).tz.ds) == 2 && isempty(short)
+        # An under-declared drop names the declared one too.
+        fu = fc_single(TestModels.LinAR(1.0, 0.0); transform=TestModels.UnderDeclared(3, 1))
+        @test_throws msg(1, 4, 1) fit(fu, single(4))
+        @test fit(fu, single(5)) isa FittedForecaster
     end
 
     @testset "errors and warnings follow the order of the series" begin

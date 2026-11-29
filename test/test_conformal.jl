@@ -323,6 +323,18 @@
         @test_throws rmsg C.PoolIntervals(12; rng=1)
     end
 
+    @testset "a pool forecaster records the origin" begin
+        f = fit(csp(), (ds=monthly, y=yseas))
+        @test f.origin == monthly[1] && f.origin isa Date
+        @test fit(csp(), (ds=monthly[7:60], y=yseas[7:60])).origin == monthly[7]
+        panel = (unique_id=[fill("a", 60); fill("b", 40)], ds=[monthly; monthly[21:60]],
+                 y=[yseas; yseas[21:60]])
+        @test fit(csp(id=:unique_id), panel).origin == monthly[1]
+        late = (unique_id=[fill("a", 40); fill("b", 60)],
+                ds=[monthly[21:60]; monthly], y=[yseas[21:60]; yseas])
+        @test fit(csp(id=:unique_id), late).origin == monthly[1]
+    end
+
     @testset "a hand-built Forecaster is checked against the pairing" begin
         iv = C.PoolIntervals(12)
         hand(; kw...) = Forecaster(SeasonalNaive(12); features=FeatureSet(Lag(12)),

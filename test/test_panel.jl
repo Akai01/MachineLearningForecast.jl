@@ -213,6 +213,40 @@
         @test err isa ArgumentError && occursin("no series has enough rows", err.msg)
     end
 
+    @testset "fit records the earliest first z value of the usable series" begin
+        starts = [Date(2022, 1, 10), Date(2022, 1, 5), Date(2022, 1, 8)]
+        p = makepanel(starts=starts)
+        perm = shuffle(StableRNG(3), 1:length(p.y))
+        shuf = NamedTuple{keys(p)}(map(v -> v[perm], values(p)))
+        short = makepanel(lens=(40, 3, 35),
+                          starts=[Date(2022, 1, 10), Date(2022, 1, 1), Date(2022, 1, 8)])
+        one = makepanel(lens=(40,), levels=(1.0,), starts=[Date(2022, 3, 1)])
+        for m in (TestModels.LinAR(1.0, 0.0), DecisionTreeRegressor(max_depth=2,
+                                                                    rng=StableRNG(1)))
+            for strat in (Recursive(), Direct(3))
+                f = fit(mk(m, FeatureSet(Lag(1)); strat), p)
+                @test f.origin == Date(2022, 1, 5)
+                @test f.origin isa Date
+                @test :origin in propertynames(f)
+                @test [s.step0 for s in f.series] == [5, 0, 3]
+            end
+            # A row-dropping transform moves it to the first z value.
+            fd = fit(Forecaster(m; features=FeatureSet(Lag(1)), freq=Day(1),
+                                id=:unique_id, transform=Difference(2)), p)
+            @test fd.origin == Date(2022, 1, 7)
+            @test [s.step0 for s in fd.series] == [5, 0, 3]
+            # A skipped short series does not move it.
+            f = @test_logs (:warn, r"skipping 1 series") fit(
+                mk(m, FeatureSet(Lag(7))), short)
+            @test [s.id for s in f.series] == ["s1", "s3"]
+            @test f.origin == Date(2022, 1, 8)
+            # The order of the rows does not matter.
+            @test fit(mk(m, FeatureSet(Lag(1))), shuf).origin == Date(2022, 1, 5)
+            # One series is a panel of one.
+            @test fit(mk(m, FeatureSet(Lag(1))), one).origin == Date(2022, 3, 1)
+        end
+    end
+
     @testset "infinite exogenous and non-finite custom values name the series" begin
         promo = Float64.(eachindex(panel.y))
         promo[45] = Inf               # s2, row 5: 2022-01-05

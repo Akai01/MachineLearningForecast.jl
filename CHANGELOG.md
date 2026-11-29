@@ -8,6 +8,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `FittedForecaster` has a public `origin` field: the timestamp of the first transformed
+  value of the earliest series at fit time, for a single series and a panel alike (`nothing`
+  for a forecaster built by hand without one).
 - Usage guide "Intervals for any model" in the "Probabilistic forecasts" page: thirteen
   recipes for `SplitConformal` (choosing `holdout`, levels, horizons, the refusals and their
   fixes, panels, `Direct`, a target transform, exogenous inputs, samples, `backtest`, `tune`
@@ -202,6 +205,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- A single series whose transform drops rows it did not declare in `dropped_rows` and is
+  left too short now fails with the "not enough data" message at the point where a panel
+  series is skipped, before the training frame is built. The text names the rows the
+  transform dropped, the rows it declares and the rows to provide.
 - The API reference moves from the home page to one page per topic under "API reference"
   (Forecasting, Features, Target transforms, Backtesting and metrics, Intervals and scores,
   Tuning), so the home page stays well under Documenter's page-size limit.
