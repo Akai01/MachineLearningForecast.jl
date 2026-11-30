@@ -329,9 +329,8 @@ end
 _head_rows(::Forecaster{M,S,Nothing}, n, cutoff) where {M,S} = "the first $n rows"
 _head_rows(::Forecaster{M,S,Symbol}, n, cutoff) where {M,S} = "the $n rows before $cutoff"
 
-_published_states(usable, step0s) = SeriesState[
-    SeriesState(p.id, p.yraw, p.t[end], p.t[1], length(p.t), p.z, p.state, s0)
-    for (p, s0) in zip(usable, step0s)]
+_published_states(usable, step0s) =
+    SeriesState[_series_state(p, s0) for (p, s0) in zip(usable, step0s)]
 
 function _nonfinite_error(fc, p, o, j, v)
     who = fc.id === nothing ? "" : "series $(fc.id)=$(repr(p.id)): "
@@ -482,11 +481,10 @@ function _fit_head(iv::SplitConformal, fc::Forecaster, groups)
     head_groups = _head_groups(fc, groups, usable, rs)
     head_tbl = _vcat_frames([g[2] for g in head_groups])
     head_base = reduce(vcat, [g[3] for g in head_groups])
-    head, step0s = _in_head(iv, fc, nrows(head_tbl), cutoff) do
-        origin = _fit_origin(fc, first(_prepare_all(fc, head_groups)))
-        s0 = [_step0(fc, p.tz, origin) for p in usable]
-        return _fit_point(fc, head_tbl, head_base), s0
+    head = _in_head(iv, fc, nrows(head_tbl), cutoff) do
+        _fit_point(fc, head_tbl, head_base)
     end
+    step0s = [_step0(fc, p.tz, head.origin) for p in usable]
     return head, usable, step0s, exog
 end
 

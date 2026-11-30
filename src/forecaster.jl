@@ -555,14 +555,16 @@ _fit_origin(fc::Forecaster{M,S,Nothing}, usable) where {M,S} =
     only(usable).tz[fc.time][1]
 _step0(fc, tz, origin) = _steps_between(origin, tz[fc.time][1], fc.freq)
 
+_series_state(p, step0) =
+    SeriesState(p.id, p.yraw, p.t[end], p.t[1], length(p.t), p.z, p.state, step0)
+
 function _fit_series(fc::Forecaster, p, origin)
     step0 = _step0(fc, p.tz, origin)
     X, y, _ = _in_series(fc, p.id) do
         build_training_frame(fc.features, p.tz, fc.target, fc.time,
                              p.rows[(length(p.yraw) - nrows(p.tz) + 1):end]; step0)
     end
-    state = SeriesState(p.id, p.yraw, p.t[end], p.t[1], length(p.t), p.z, p.state, step0)
-    return SeriesFrame(state, X, y)
+    return SeriesFrame(_series_state(p, step0), X, y)
 end
 
 # An interval method may fit more than the point model.
