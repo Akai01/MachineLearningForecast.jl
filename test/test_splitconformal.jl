@@ -1804,7 +1804,7 @@ end
         @test fieldnames(C.FittedForecaster) ==
               (:spec, :models, :series, :feature_names, :calibration, :origin)
         @test fieldnames(Forecaster) == (:model, :features, :strategy, :freq, :target,
-                                         :time, :id, :transform, :intervals)
+                                         :time, :id, :transform, :intervals, :weights)
         csp = ConformalSeasonalPool(12; freq=Day(1))
         for fc in (mk(MeanModel()), mk(MeanModel(); c=12), csp)
             f = fit(fc, d)

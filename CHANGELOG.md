@@ -8,6 +8,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Observation weights. `Forecaster` takes `weights=`, a `WeightSpec` (all exported):
+  `EqualWeights()` (the default: no weights are passed, results unchanged),
+  `Recency(halflife)` (weight `2^(-age/halflife)`, the age counted in steps of `freq` from
+  each series' own last training row), `EqualPerSeries()` (every series of a panel carries
+  the same total weight) and `ColumnWeights(:w)` (weights read from a data column). Weights
+  of the first two are scaled to mean 1 per model. Under `Direct` the weight of a pair is
+  that of its target row. A spec other than `EqualWeights()` needs a model that declares
+  `MLJModelInterface.supports_weights` (for example `EvoTreeRegressor`) and is refused at
+  construction otherwise; `SeasonalNaive` accepts any spec and ignores it. With
+  `SplitConformal` the weights shape the head model only; `backtest` and `tune` refit with
+  them per fold.
+
 - README section and an index-page recipe "Forecast from newer data without refitting"
   for `with_history`, with a single-series and a panel cold-start example run by the
   docs build.
@@ -219,6 +231,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `weights` is a tunable `Forecaster` field: `tune` grids and `reconstruct` accept it, and
+  their error messages list `:model, :features, :strategy, :transform, :weights` as the
+  tunable fields.
+- `Forecaster` gains a type parameter for the weight spec, `Forecaster{M,S,I,X,U,W}`, and
+  a last field `weights`; code that spells the parameters or the field order must follow.
 - The "no series has enough rows to train on" error of a panel now names the series, the
   rows its transform dropped and the rows the transform declares in `dropped_rows`, when
   the transform dropped rows it did not declare and every series is left too short (the

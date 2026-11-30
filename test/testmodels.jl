@@ -216,6 +216,27 @@ MMI.input_scitype(::Type{KeepPredict}) = MMI.Table(MMI.Continuous)
 MMI.target_scitype(::Type{KeepPredict}) = AbstractVector{MMI.Continuous}
 
 """
+Keeps what it was trained on, weights included, and predicts their weighted mean
+(the plain mean without weights). `fitresult` is `(X, y, w, mean)`; every fit also
+appends `(y, w)` to `WEIGHT_LOG`, which survives the prototype's deep copy.
+"""
+mutable struct WeightSpy <: MMI.Deterministic end
+const WEIGHT_LOG = Vector{NamedTuple}()
+clear_weight_log!() = empty!(WEIGHT_LOG)
+function MMI.fit(::WeightSpy, verbosity, X, y, w=nothing)
+    wc = w === nothing ? nothing : copy(w)
+    push!(WEIGHT_LOG, (y=copy(y), w=wc))
+    mean_ = w === nothing ? sum(y) / length(y) : sum(w .* y) / sum(w)
+    return ((X=map(copy, Tables.columntable(X)), y=copy(y), w=wc, mean=mean_), nothing,
+            NamedTuple())
+end
+MMI.predict(::WeightSpy, fitresult, Xnew) =
+    fill(fitresult.mean, length(Tables.rows(Xnew)))
+MMI.input_scitype(::Type{WeightSpy}) = MMI.Table(MMI.Continuous)
+MMI.target_scitype(::Type{WeightSpy}) = AbstractVector{MMI.Continuous}
+MMI.supports_weights(::Type{WeightSpy}) = true
+
+"""
 Predicts zeros, but `extra` predictions too many (too few if negative): a
 learner that breaks the one-prediction-per-row contract.
 """

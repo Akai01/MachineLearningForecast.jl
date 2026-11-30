@@ -6,7 +6,7 @@ const RESERVED_OUTPUT_NAMES = (:origin, :step, :y, :y_hat, :sample, :fold)
 
 """
     Forecaster(model; features, strategy=Recursive(), freq, target=:y, time=:ds, id=nothing,
-               transform=NoTransform(), intervals=nothing)
+               transform=NoTransform(), intervals=nothing, weights=EqualWeights())
 
 Immutable forecasting specification.
 
@@ -44,6 +44,13 @@ Immutable forecasting specification.
   around the seasonal naive forecast. It is accepted only with a
   [`SeasonalNaive`](@ref) model of the same period, exactly `FeatureSet(Lag(period))`,
   `Recursive()` and no transform; [`ConformalSeasonalPool`](@ref) builds that setup.
+- `weights`: a [`WeightSpec`](@ref) that weights the training rows: [`EqualWeights`](@ref)
+  (the default, no weights), [`Recency`](@ref)`(halflife)`, [`EqualPerSeries`](@ref)`()` or
+  [`ColumnWeights`](@ref)`(:w)`. Any other spec needs a model that declares
+  `MLJModelInterface.supports_weights` (for example `EvoTreeRegressor`), and is refused
+  otherwise. With an interval method the weights shape the point model only (with
+  [`SplitConformal`](@ref), the model fitted without the holdout); the interval's errors
+  stay unweighted. `weights` is tunable.
 
 Fit with [`fit`](@ref), which returns a [`FittedForecaster`](@ref); the spec
 itself is never mutated.
@@ -62,7 +69,8 @@ panel = Forecaster(model;
                    target=:y, time=:ds, id=:unique_id)
 ```
 """
-struct Forecaster{M,S<:ForecastStrategy,I<:Union{Nothing,Symbol},X<:TargetTransform,U}
+struct Forecaster{M,S<:ForecastStrategy,I<:Union{Nothing,Symbol},X<:TargetTransform,U,
+                  W<:WeightSpec}
     model::M
     features::FeatureSet
     strategy::S
@@ -72,10 +80,13 @@ struct Forecaster{M,S<:ForecastStrategy,I<:Union{Nothing,Symbol},X<:TargetTransf
     id::I
     transform::X
     intervals::U
+    weights::W
     function Forecaster(model; features, strategy::ForecastStrategy=Recursive(), freq,
                         target::Symbol=:y, time::Symbol=:ds,
                         id::Union{Nothing,Symbol}=nothing,
-                        transform::TargetTransform=NoTransform(), intervals=nothing)
+                        transform::TargetTransform=NoTransform(), intervals=nothing,
+                        weights=EqualWeights())
+        weights isa WeightSpec || _notspec(weights)
         features isa FeatureSet || throw(ArgumentError(
             "features must be a FeatureSet such as FeatureSet(Lag(1), Lag(7)), got " *
             "$(repr(features)). Wrap the features in FeatureSet(...)."))
@@ -150,10 +161,12 @@ struct Forecaster{M,S<:ForecastStrategy,I<:Union{Nothing,Symbol},X<:TargetTransf
                 "results ($(join(":" .* string.(RESERVED_OUTPUT_NAMES), ", "))). " *
                 "Rename the id column in your data."))
         end
+        _check_weights(weights, model, id, target, time)
         _check_pairing(model, features, strategy, transform, intervals)
         return new{typeof(model),typeof(strategy),typeof(id),typeof(transform),
-                   typeof(intervals)}(model, features, strategy, freq, target, time, id,
-                                      transform, intervals)
+                   typeof(intervals),typeof(weights)}(model, features, strategy, freq,
+                                                      target, time, id, transform,
+                                                      intervals, weights)
     end
 end
 
@@ -209,7 +222,7 @@ model. `intervals` stays fixed too: a `SplitConformal` forecaster publishes a mo
 without its last `holdout` rows, so changing it changes `y_hat`; compare interval
 settings with `backtest`.
 """
-const TUNABLE_FIELDS = (:model, :features, :strategy, :transform)
+const TUNABLE_FIELDS = (:model, :features, :strategy, :transform, :weights)
 
 """
 Throw unless every key in `ks` is tunable. A name that is not a field is
@@ -292,6 +305,7 @@ struct SeriesFrame{D<:NamedTuple}
     state::SeriesState
     X::D
     y::Vector{Float64}
+    w::Union{Nothing,Vector{Float64}}
 end
 
 """
@@ -308,12 +322,13 @@ struct TrainedModel{M<:MLJModelInterface.Model,R}
 end
 
 # The prototype is copied so fit never mutates it.
-function _train(prototype::MLJModelInterface.Model, X, y)
+function _train(prototype::MLJModelInterface.Model, X, y, w=nothing)
     model = deepcopy(prototype)
     warning = MLJModelInterface.clean!(model)
     isempty(warning) || @warn warning
-    fitresult, _, _ = MLJModelInterface.fit(model, 0,
-                                            MLJModelInterface.reformat(model, X, y)...)
+    data = w === nothing ? MLJModelInterface.reformat(model, X, y) :
+           MLJModelInterface.reformat(model, X, y, w)
+    fitresult, _, _ = MLJModelInterface.fit(model, 0, data...)
     return TrainedModel(model, fitresult)
 end
 
@@ -337,6 +352,7 @@ end
 struct TrainingFrame{D<:NamedTuple}
     X::D
     y::Vector{Float64}
+    w::Union{Nothing,Vector{Float64}}
     lens::Vector{Int}
     anchors::Vector{Anchor}
 end
@@ -348,14 +364,20 @@ _anchors(::Direct, fs) = anchors(fs)
 # One series: its frame as is, no copy.
 function _training_frame(fc::Forecaster{M,S,Nothing}, frames) where {M,S}
     fr = only(frames)
-    return TrainingFrame(fr.X, fr.y, [length(fr.y)], _anchors(fc.strategy, fc.features))
+    return TrainingFrame(fr.X, fr.y, fr.w, [length(fr.y)],
+                         _anchors(fc.strategy, fc.features))
 end
 function _training_frame(fc::Forecaster{M,S,Symbol}, frames) where {M,S}
     return TrainingFrame(_vcat_frames([fr.X for fr in frames]),
                          reduce(vcat, [fr.y for fr in frames]),
+                         _stack_weights(frames),
                          _collect(fr -> length(fr.y), frames),
                          _anchors(fc.strategy, fc.features))
 end
+
+# Every series has weights or none has.
+_stack_weights(frames) = first(frames).w === nothing ? nothing :
+                         reduce(vcat, [fr.w for fr in frames])
 
 # Pairs (j, j+i-1); nothing means the frame as is.
 function _pairs(::Forecaster{M,S,Nothing}, lens, i) where {M,S}
@@ -380,13 +402,14 @@ function _pairs(::Forecaster{M,S,Symbol}, lens, i) where {M,S}
 end
 
 function _design(fc::Forecaster, tf::TrainingFrame, i)
-    from, to, _ = _pairs(fc, tf.lens, i)
-    (from === nothing || to === nothing) && return (tf.X, tf.y)
+    from, to, counts = _pairs(fc, tf.lens, i)
+    w = _model_weights(fc.weights, tf.w, to, counts, _model_label(fc.strategy, i))
+    (from === nothing || to === nothing) && return (tf.X, tf.y, w)
     cols = Vector{Vector{Float64}}(undef, length(tf.X))
     for c in eachindex(cols)
         cols[c] = values(tf.X)[c][_gather_index(tf.anchors[c], from, to)]
     end
-    return NamedTuple{keys(tf.X)}(Tuple(cols)), tf.y[to]
+    return NamedTuple{keys(tf.X)}(Tuple(cols)), tf.y[to], w
 end
 
 _check_training(fc::Forecaster, ::Recursive, frames) = nothing
@@ -724,7 +747,8 @@ function _fit_series(fc::Forecaster, p, origin)
         build_training_frame(fc.features, p.tz, fc.target, fc.time,
                              p.rows[(length(p.yraw) - nrows(p.tz) + 1):end]; step0)
     end
-    return SeriesFrame(_series_state(p, step0), X, y)
+    return SeriesFrame(_series_state(p, step0), X, y,
+                       _row_weights(fc.weights, fc, p, length(y)))
 end
 
 # An interval method may fit more than the point model.
@@ -1069,7 +1093,8 @@ function Base.show(io::IO, fc::Forecaster)
           ", target=:", fc.target, ", time=:", fc.time,
           ispanel(fc) ? ", id=:$(fc.id)" : "",
           fc.transform isa NoTransform ? "" : ", transform=$(fc.transform)",
-          fc.intervals === nothing ? "" : ", intervals=$(fc.intervals)", ")")
+          fc.intervals === nothing ? "" : ", intervals=$(fc.intervals)",
+          fc.weights isa EqualWeights ? "" : ", weights=$(fc.weights)", ")")
 end
 
 function Base.show(io::IO, f::FittedForecaster)

@@ -309,7 +309,8 @@ end
     for name in (:mean_score, :std_score, :error)
         @testset "a candidate key :$name is recorded as failed, not a column" begin
             msg = "ArgumentError: cannot reconstruct Forecaster with unknown field " *
-                  ":$name; valid fields are :model, :features, :strategy, :transform."
+                  ":$name; valid fields are :model, :features, :strategy, " *
+                  ":transform, :weights."
             for m in (DecisionTreeRegressor(max_depth=2, rng=StableRNG(1)),
                       EvoTreeRegressor(nrounds=5))
                 fcm = Forecaster(m; features=FeatureSet(Lag(1)), freq=Day(1))
@@ -403,7 +404,8 @@ end
         MLF = MachineLearningForecast
         alt = (model=EvoTreeRegressor(nrounds=7), features=FeatureSet(Lag(3)),
                strategy=Direct(2), freq=Hour(1), target=:v, time=:t, id=:uid,
-               transform=LastScale(3), intervals=MLF.PoolIntervals(7))
+               transform=LastScale(3), intervals=MLF.PoolIntervals(7),
+               weights=Recency(4))
         # A new field must be added here, or this test fails.
         @test Set(keys(alt)) == Set(fieldnames(Forecaster))
         @test Set(MLF.TUNABLE_FIELDS) ⊆ Set(fieldnames(Forecaster))
@@ -420,7 +422,10 @@ end
                 @test getfield(same, f) === getfield(fc, f)
             end
             for f in fieldnames(Forecaster)
-                if f in MLF.TUNABLE_FIELDS
+                if f === :weights && m isa Union{TestModels.LinAR,DecisionTreeRegressor}
+                    @test_throws "needs a model that supports observation weights" (
+                        MLF.reconstruct(fc; f => alt[f]))
+                elseif f in MLF.TUNABLE_FIELDS
                     changed = MLF.reconstruct(fc; f => alt[f])
                     for g in fieldnames(Forecaster)
                         @test getfield(changed, g) === (g === f ? alt[f] : getfield(fc, g))
@@ -441,7 +446,7 @@ end
         MLF = MachineLearningForecast
         fc = Forecaster(TestModels.LinAR(1.0, 0.0); features=FeatureSet(Lag(1)),
                         freq=Day(1))
-        tunable = ":model, :features, :strategy, :transform"
+        tunable = ":model, :features, :strategy, :transform, :weights"
         @test_throws ArgumentError MLF.reconstruct(fc; bogus=1)
         @test_throws "cannot reconstruct Forecaster with unknown field :bogus; valid " *
                      "fields are $tunable." MLF.reconstruct(fc; bogus=1)
@@ -472,7 +477,7 @@ end
                   EvoTreeRegressor(nrounds=5))
             fcm = Forecaster(m; features=FeatureSet(Lag(1)), freq=Day(1))
             msg = "ArgumentError: field :freq describes the data and cannot be tuned; " *
-                  "tunable fields are :model, :features, :strategy, :transform."
+                  "tunable fields are :model, :features, :strategy, :transform, :weights."
             r = tune(fcm, df; tuner=ThirdPartyTuning.Replay(
                          NamedTuple[(freq=Day(2),), (strategy=Recursive(),)], 0),
                      max_evals=2, horizon=14, initial=90)

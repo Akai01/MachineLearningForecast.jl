@@ -9,7 +9,8 @@ lags beyond one season. This holds without a target transform or with a scaling 
 as [`MeanScale`](@ref); `Difference` or `LogRatio` change the forecasts. Use it as a
 baseline in [`backtest`](@ref), or as the centre of [`ConformalSeasonalPool`](@ref).
 Under [`Direct`](@ref), `Lag(period)` is not in phase with the target at every step, so
-the forecasts are not seasonal naive: use `Recursive()`.
+the forecasts are not seasonal naive: use `Recursive()`. It has no loss to weight, so a
+`Forecaster` accepts any [`WeightSpec`](@ref) for it and ignores it.
 
 # Example
 ```julia
@@ -29,6 +30,9 @@ mutable struct SeasonalNaive <: MLJModelInterface.Deterministic
 end
 
 MLJModelInterface.fit(::SeasonalNaive, verbosity, X, y) = (nothing, nothing, NamedTuple())
+# No loss to weight: w is ignored.
+MLJModelInterface.fit(m::SeasonalNaive, verbosity, X, y, w) =
+    MLJModelInterface.fit(m, verbosity, X, y)
 
 function MLJModelInterface.predict(m::SeasonalNaive, fitresult, Xnew)
     col = Symbol("y_lag_", m.period)
@@ -44,3 +48,4 @@ MLJModelInterface.input_scitype(::Type{SeasonalNaive}) =
     MLJModelInterface.Table(MLJModelInterface.Continuous)
 MLJModelInterface.target_scitype(::Type{SeasonalNaive}) =
     AbstractVector{MLJModelInterface.Continuous}
+MLJModelInterface.supports_weights(::Type{SeasonalNaive}) = true

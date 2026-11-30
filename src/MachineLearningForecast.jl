@@ -10,6 +10,9 @@ interface: any MLJ `Deterministic` regressor is a valid base model, and a
   [`RollingMax`](@ref), [`Diff`](@ref), [`Calendar`](@ref), [`Fourier`](@ref),
   [`Exogenous`](@ref), [`CustomFeature`](@ref).
 - Pluggable strategies: [`Recursive`](@ref), [`Direct`](@ref).
+- Observation weights for models that support them: [`EqualWeights`](@ref) (the default),
+  [`Recency`](@ref), [`EqualPerSeries`](@ref), [`ColumnWeights`](@ref); see
+  [`WeightSpec`](@ref).
 - Target transforms, fitted per series and undone on the forecasts:
   [`NoTransform`](@ref), [`MeanScale`](@ref), [`LastScale`](@ref),
   [`Deseasonalize`](@ref), [`LogRatio`](@ref), [`Difference`](@ref),
@@ -55,6 +58,7 @@ export Forecaster, FittedForecaster, fit, with_history, forecast, forecast_sampl
        Diff, Calendar, Fourier, Exogenous, CustomFeature,
        TargetFeature, TimeFeature, ExogenousFeature,
        ForecastStrategy, Recursive, Direct,
+       WeightSpec, EqualWeights, Recency, EqualPerSeries, ColumnWeights,
        mae, rmse, mape, smape, mase, rmsse, Mase, Rmsse,
        crps, fair_crps, pinball_loss, Coverage, IntervalWidth,
        SeasonalNaive, ConformalSeasonalPool, SplitConformal,
@@ -67,6 +71,7 @@ include("utils.jl")
 include("features.jl")
 include("featureset.jl")
 include("strategies.jl")
+include("weights.jl")
 include("transforms.jl")
 include("metrics.jl")
 include("seasonalnaive.jl")

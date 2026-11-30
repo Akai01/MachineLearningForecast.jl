@@ -30,6 +30,7 @@ using .FeatureHelpers
     include("test_conformal.jl")
     include("test_splitconformal.jl")
     include("test_with_history.jl")
+    include("test_weights.jl")
 
     @testset "Aqua quality checks" begin
         Aqua.test_all(MachineLearningForecast; ambiguities=false)

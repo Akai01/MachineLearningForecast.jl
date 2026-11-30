@@ -18,7 +18,7 @@ them first: `import MachineLearningForecast: ask!, tell!`.
 
 - [`ask!`](@ref)`(s::MyStrategy) -> Union{NamedTuple,Nothing}`: return the next
   candidate: a NamedTuple of `Forecaster` field overrides (keys among `:model`,
-  `:features`, `:strategy`, `:transform`), drawn from your search space. Return
+  `:features`, `:strategy`, `:transform`, `:weights`), drawn from your search space. Return
   `nothing` to signal termination.
 - [`tell!`](@ref)`(s::MyStrategy, candidate, score)`: receive the result of
   evaluating `candidate`: a `Float64` backtest score (lower is better), or
@@ -92,7 +92,7 @@ RandomSearch(n::Integer; rng::Random.AbstractRNG=Random.default_rng()) =
 
 Ask a [`TuningStrategy`](@ref) for its next candidate: a NamedTuple of
 [`Forecaster`](@ref) field overrides (keys among `:model`, `:features`,
-`:strategy`, `:transform`). Return `nothing` to signal that the search is
+`:strategy`, `:transform`, `:weights`). Return `nothing` to signal that the search is
 finished. The name ends in `!` because a strategy advances its own state on each
 call. Part of the public tuning-extension API: implement it for your own strategy
 subtypes; see [`TuningStrategy`](@ref) for the full contract. It is not
@@ -281,7 +281,7 @@ its own end (see [`backtest`](@ref) for the caveat when the series are not align
 calendar time).
 
 - `grid`: NamedTuple mapping `Forecaster` field names (`model`, `features`,
-  `strategy`, `transform`) to candidate value lists.
+  `strategy`, `transform`, `weights`) to candidate value lists.
   Required for the batch strategies ([`GridSearch`](@ref), the Cartesian
   product; [`RandomSearch`](@ref), `n` uniform draws). A sequential
   user-defined [`TuningStrategy`](@ref) owns its own space and may ignore it.
