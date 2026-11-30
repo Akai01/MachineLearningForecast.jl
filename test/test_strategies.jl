@@ -216,4 +216,102 @@
             @test out.y_hat ≈ phase.(out.ds)
         end
     end
+
+    @testset "_pairs against a brute-force pair list" begin
+        pairs_of = MachineLearningForecast._pairs
+        rng = StableRNG(11)
+        single = Forecaster(TestModels.LinAR(1.0, 0.0); features=FeatureSet(Lag(1)),
+                            freq=Day(1))
+        panel = Forecaster(TestModels.LinAR(1.0, 0.0); features=FeatureSet(Lag(1)),
+                           freq=Day(1), id=:unique_id)
+        function brute(lens, i)
+            bf, bt, bc, o = Int[], Int[], Int[], 0
+            for n in lens
+                k = max(n - i + 1, 0)
+                for j in 1:k
+                    push!(bf, o + j)
+                    push!(bt, o + j + i - 1)
+                end
+                push!(bc, k)
+                o += n
+            end
+            return bf, bt, bc
+        end
+        for n in 1:12, i in 1:5
+            from, to, counts = pairs_of(single, [n], i)
+            bf, bt, bc = brute([n], i)
+            if i == 1
+                @test from === nothing && to === nothing && counts == [n]
+            else
+                @test collect(from) == bf && collect(to) == bt && counts == bc
+            end
+        end
+        for trial in 1:60, i in 1:5
+            lens = rand(rng, 1:12, rand(rng, 1:5))
+            from, to, counts = pairs_of(panel, lens, i)
+            bf, bt, bc = brute(lens, i)
+            if i == 1
+                @test from === nothing && to === nothing && counts === lens
+            else
+                @test from == bf && to == bt && counts == bc
+            end
+        end
+        # Series shorter than the shift contribute no pairs.
+        from, to, counts = pairs_of(panel, [2, 7, 1], 4)
+        @test counts == [0, 4, 0] && from == 3:6 && to == 6:9
+    end
+
+    @testset "training pairs: Recursive and Direct(3) against a hand-built oracle" begin
+        mkfc(strat, id) = Forecaster(TestModels.KeepTrain();
+                                     features=FeatureSet(Lag(1), Exogenous(:promo)),
+                                     strategy=strat, freq=Day(1), id=id)
+        ys(base, n) = base .+ Float64.(1:n)
+        # Frame row r: lag y[r], promo and target y[r+1].
+        function expected(series, i)
+            xl, xp, yt = Float64[], Float64[], Float64[]
+            for (base, n) in series
+                y = ys(base, n)
+                m = n - 1
+                append!(xl, y[1:max(m - i + 1, 0)])
+                append!(xp, 3 .* y[(1 + i):max(n, i)][1:max(m - i + 1, 0)])
+                append!(yt, y[(1 + i):max(n, i)][1:max(m - i + 1, 0)])
+            end
+            return xl, xp, yt
+        end
+        single1 = [(100.0, 30)]
+        dd = (ds=collect(Date(2022, 1, 1):Day(1):Date(2022, 1, 30)), y=ys(100.0, 30),
+              promo=3 .* ys(100.0, 30))
+        ragged = [(100.0, 30), (1000.0, 20), (5000.0, 3)]
+        ids, ds, y = String[], Date[], Float64[]
+        for (k, (base, n)) in enumerate(ragged)
+            append!(ids, fill("s$k", n))
+            append!(ds, collect(Date(2022, 1, 1):Day(1):Date(2022, 1, 1) + Day(n - 1)))
+            append!(y, ys(base, n))
+        end
+        pp = (unique_id=ids, ds=ds, y=y, promo=3 .* y)
+        for (strat, D) in ((Recursive(), 1), (Direct(3), 3))
+            ms = fit(mkfc(strat, nothing), dd).models
+            @test length(ms) == D
+            for (i, m) in enumerate(ms)
+                xl, xp, yt = expected(single1, i)
+                @test m.fitresult.X isa NamedTuple{(:y_lag_1, :promo),
+                                                   NTuple{2,Vector{Float64}}}
+                @test m.fitresult.X.y_lag_1 == xl
+                @test m.fitresult.X.promo == xp
+                @test m.fitresult.y == yt
+            end
+            ms = with_logger(NullLogger()) do
+                fit(mkfc(strat, :unique_id), pp).models
+            end
+            @test length(ms) == D
+            for (i, m) in enumerate(ms)
+                xl, xp, yt = expected(ragged, i)
+                @test m.fitresult.X isa NamedTuple{(:y_lag_1, :promo),
+                                                   NTuple{2,Vector{Float64}}}
+                @test m.fitresult.X.y_lag_1 == xl
+                @test m.fitresult.X.promo == xp
+                @test m.fitresult.y == yt
+            end
+        end
+    end
 end

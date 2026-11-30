@@ -333,37 +333,76 @@ function _push_widen!(out, v)
     return out
 end
 
-# One series: its frame as is, no copy.
-_stack_frames(::Forecaster{M,S,Nothing}, frames) where {M,S} =
-    (only(frames).X, only(frames).y)
-_stack_frames(::Forecaster{M,S,Symbol}, frames) where {M,S} =
-    (_vcat_frames([fr.X for fr in frames]), reduce(vcat, [fr.y for fr in frames]))
-
-# One series: ranges, no index vectors.
-_pair_index(::Forecaster{M,S,Nothing}, lens, i) where {M,S} =
-    (1:(only(lens) - i + 1), i:only(lens))
-_pair_index(::Forecaster{M,S,Symbol}, lens, i) where {M,S} = _pair_vectors(lens, i)
-
-function _train_models(fc::Forecaster, ::Recursive, frames)
-    X, y = _stack_frames(fc, frames)
-    return [_train(fc.model, X, y)]
+"What every model trains on: the series frames stacked, with their row counts."
+struct TrainingFrame{D<:NamedTuple}
+    X::D
+    y::Vector{Float64}
+    lens::Vector{Int}
+    anchors::Vector{Anchor}
 end
 
-function _train_models(fc::Forecaster, s::Direct, frames)
+# Recursive never gathers, so it needs no anchors.
+_anchors(::Recursive, fs) = Anchor[]
+_anchors(::Direct, fs) = anchors(fs)
+
+# One series: its frame as is, no copy.
+function _training_frame(fc::Forecaster{M,S,Nothing}, frames) where {M,S}
+    fr = only(frames)
+    return TrainingFrame(fr.X, fr.y, [length(fr.y)], _anchors(fc.strategy, fc.features))
+end
+function _training_frame(fc::Forecaster{M,S,Symbol}, frames) where {M,S}
+    return TrainingFrame(_vcat_frames([fr.X for fr in frames]),
+                         reduce(vcat, [fr.y for fr in frames]),
+                         _collect(fr -> length(fr.y), frames),
+                         _anchors(fc.strategy, fc.features))
+end
+
+# Pairs (j, j+i-1); nothing means the frame as is.
+function _pairs(::Forecaster{M,S,Nothing}, lens, i) where {M,S}
+    i == 1 && return (nothing, nothing, lens)
+    n = only(lens)
+    return (1:(n - i + 1), i:n, [max(n - i + 1, 0)])
+end
+function _pairs(::Forecaster{M,S,Symbol}, lens, i) where {M,S}
+    i == 1 && return (nothing, nothing, lens)
+    counts = map(n -> max(n - i + 1, 0), lens)
+    m = sum(counts)
+    from, to = Vector{Int}(undef, m), Vector{Int}(undef, m)
+    k = o = 0
+    for (n, c) in zip(lens, counts)
+        for j in 1:c
+            k += 1
+            from[k], to[k] = o + j, o + j + i - 1
+        end
+        o += n
+    end
+    return from, to, counts
+end
+
+function _design(fc::Forecaster, tf::TrainingFrame, i)
+    from, to, _ = _pairs(fc, tf.lens, i)
+    (from === nothing || to === nothing) && return (tf.X, tf.y)
+    cols = Vector{Vector{Float64}}(undef, length(tf.X))
+    for c in eachindex(cols)
+        cols[c] = values(tf.X)[c][_gather_index(tf.anchors[c], from, to)]
+    end
+    return NamedTuple{keys(tf.X)}(Tuple(cols)), tf.y[to]
+end
+
+_check_training(fc::Forecaster, ::Recursive, frames) = nothing
+function _check_training(fc::Forecaster, s::Direct, frames)
     lens = _collect(fr -> length(fr.y), frames)
     nmax = maximum(lens)
     nmax ≥ s.max_horizon || throw(_direct_rows_error(fc, s, nmax))
     _warn_short_series(fc, s, frames, lens)
-    anch = anchors(fc.features)
-    X, y = _stack_frames(fc, frames)
-    return map(1:s.max_horizon) do i
-        from, to = _pair_index(fc, lens, i)
-        cols = Vector{Vector{Float64}}(undef, length(X))
-        for c in eachindex(cols)
-            cols[c] = values(X)[c][_gather_index(anch[c], from, to)]
-        end
-        _train(fc.model, NamedTuple{keys(X)}(Tuple(cols)), y[to])
-    end
+    return nothing
+end
+
+# A map, not a comprehension: it compiles faster.
+function _train_models(fc::Forecaster, frames)
+    _check_training(fc, fc.strategy, frames)
+    tf = _training_frame(fc, frames)
+    return map(i -> _train(fc.model, _design(fc, tf, i)...), 1:nmodels(fc.strategy))
 end
 
 # A single series cannot be short after the check above.
@@ -707,7 +746,7 @@ function _fit_point(fc::Forecaster, tbl::NamedTuple, base)
     _warn_short(fc, short)
     origin = _fit_origin(fc, usable)
     frames = _collect(p -> _fit_series(fc, p, origin), usable)
-    models = _train_models(fc, fc.strategy, frames)
+    models = _train_models(fc, frames)
     states = SeriesState[]
     for fr in frames
         push!(states, fr.state)
