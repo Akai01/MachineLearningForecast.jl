@@ -87,6 +87,24 @@ Everything above works identically with a `DataFrame`, a `CSV.File`, or any
 other Tables.jl source in place of the NamedTuple, and the returned
 columntables convert straight back: `DataFrame(fcast)`.
 
+### Forecast from newer data without refitting
+
+`with_history` gives a fitted forecaster a newer history and keeps its trained
+models, so new observations need no new training:
+
+```julia
+fitted = fit(fc, df_until_june)
+g = with_history(fitted, df_until_july)        # same models, the July history
+forecast(g, 28; future = future_exog_after_july)   # 28 steps after the July end
+```
+
+Pass the full history, not only the new rows. The models are not trained again, so
+call `fit` again if the series has drifted. A target transform is fitted again on the
+history you pass. It is not a backtest: use `backtest` for honest scores. A panel may
+include ids the models never saw. A `SplitConformal` forecaster is refused.
+`?with_history` has the rules. `future_exog_after_july` is a table like `future_exog`
+above, covering the 28 steps after the new end.
+
 ## Features
 
 | Feature | Kind | Description |
@@ -451,7 +469,6 @@ MIT. See [LICENSE](LICENSE).
   seasonal rolling statistics, rolling quantiles, and lags of exogenous columns.
 - **Prediction intervals around any model** (split conformal). Today only Conformal
   Seasonal Pools, around the seasonal naive forecast.
-- **Model reuse**: forecast series not seen in training, update a fitted model
-  with new observations without refitting, access the feature matrix, fit
-  several models in one call, and tested save/load.
+- **Model reuse**: access the feature matrix, fit several models in one call,
+  and tested save/load.
 - `DirRec` strategy and continuous search spaces for tuning.

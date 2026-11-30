@@ -43,6 +43,63 @@ strategy, and recipes for custom features.
 [Using different models](models.md) compares six MLJ learners on the M3 monthly series.
 [Tuning the models](tuning.md) tunes their hyperparameters on a validation window.
 
+## Forecast from newer data without refitting
+
+Train once, then forecast again when new observations arrive.
+[`with_history`](@ref) takes a fitted forecaster and the **full** newer history
+and returns a forecaster that has the same trained models and the new history.
+No model is trained again. The series here is synthetic and the code runs when the
+documentation is built:
+
+```@example wh
+using MachineLearningForecast, Dates
+using MLJDecisionTreeInterface: DecisionTreeRegressor
+
+t = collect(Date(2022, 1, 1):Day(1):Date(2022, 12, 31))
+y = [10 + 2 * sin(2π * i / 7) + 0.1 * cos(i^2) for i in 1:365]
+
+model = DecisionTreeRegressor(max_depth = 4, rng = 1)
+features = FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek))
+fc = Forecaster(model; features, freq = Day(1))
+
+f = fit(fc, (ds = t[1:300], y = y[1:300]))     # trained on 300 days
+g = with_history(f, (ds = t, y = y))           # the full 365 days, no refit
+
+g.models === f.models, f.t_last, g.t_last
+```
+
+The forecast starts after the new last timestamp:
+
+```@example wh
+forecast(g, 3)
+```
+
+`f` is unchanged, so `forecast(f, 3)` still starts after day 300.
+Four things to keep in mind:
+
+- Pass the full history, not only the new rows. The lags and any
+  [`TargetTransform`](@ref) are rebuilt from it, and the transform is fitted again.
+- The models do not learn from the new rows. If the series has drifted, refit with
+  [`fit`](@ref).
+- It is not a backtest: a history that ends before the training end gives forecasts from
+  models that have already seen those rows. [`backtest`](@ref) gives honest scores.
+- A [`SplitConformal`](@ref) forecaster is refused: refit it with [`fit`](@ref).
+
+With a panel (`id=`), a series the models never saw forecasts too, from its own history:
+
+```@example wh
+fcp = Forecaster(model; features, freq = Day(1), id = :id)
+only_a = (id = fill("a", 365), ds = t, y = y)
+both = (id = vcat(fill("a", 365), fill("b", 365)), ds = vcat(t, t), y = vcat(y, y .+ 5))
+
+fp = fit(fcp, only_a)                          # trained on "a" only
+gp = with_history(fp, both)                    # "b" is new
+nseries(fp), nseries(gp), unique(forecast(gp, 2).id)
+```
+
+The [`with_history`](@ref) docstring has the rules for panels, the hazards and the
+interval notes.
+
 ## API reference
 
 Every public name, by topic:

@@ -8,6 +8,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- README section and an index-page recipe "Forecast from newer data without refitting"
+  for `with_history`, with a single-series and a panel cold-start example run by the
+  docs build.
 - `with_history(f, data)` (exported): forecast from a newer history with the models of a
   fitted forecaster, without training them again. `data` is the full history of every
   series; each series is rebuilt from it (history, timestamps, target transform fitted
