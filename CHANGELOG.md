@@ -8,6 +8,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `with_history(f, data)` (exported): forecast from a newer history with the models of a
+  fitted forecaster, without training them again. `data` is the full history of every
+  series; each series is rebuilt from it (history, timestamps, target transform fitted
+  again) while the models, the spec and the origin are shared with `f`. A panel may bring
+  ids the models never saw (they start cold, on their own transform state) and may drop
+  ids of `f`; `nseries` counts the series of `data`. A series must start, at its first
+  transformed value, on or after `origin`, and the error names the earliest allowed first
+  row. With `ConformalSeasonalPool`, `forecast` and `forecast_samples` give exactly what
+  they give after `fit(f.spec, data)`; `SplitConformal` is refused. The docstring lists
+  the hazards (the models do not learn from the new rows, the transform state is
+  refitted, a history that ends before the training end is not out-of-sample).
 - `FittedForecaster` has a public `origin` field: the timestamp of the first transformed
   value of the earliest series at fit time, for a single series and a panel alike (`nothing`
   for a forecaster built by hand without one).
@@ -205,6 +216,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The "no series has enough rows to train on" error of a panel now names the series, the
+  rows its transform dropped and the rows the transform declares in `dropped_rows`, when
+  the transform dropped rows it did not declare and every series is left too short (the
+  wording of the single-series "not enough data" error). Other too-short messages are
+  unchanged.
 - A single series whose transform drops rows it did not declare in `dropped_rows` and is
   left too short now fails with the "not enough data" message at the point where a panel
   series is skipped, before the training frame is built. The text names the rows the

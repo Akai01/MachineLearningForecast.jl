@@ -14,6 +14,7 @@ SeriesState
 nseries
 fit
 forecast
+with_history
 Recursive
 Direct
 ForecastStrategy

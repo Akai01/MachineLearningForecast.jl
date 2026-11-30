@@ -255,10 +255,14 @@ number of training rows. `z_history` is the history after the spec's
 [`TargetTransform`](@ref), which lag and rolling features and the step index
 use, and `transform_state` is what [`untransform`](@ref) needs; without a
 transform, `z_history` is `y_history`. `step0` is the context's step index
-(`ctx.step`, see [`FeatureContext`](@ref)) of the first `z_history` value: `0`
-for a single series, and in a panel the steps from the earliest usable series'
-first (transformed) timestamp. `n_train` is the length of the history. With
-[`SplitConformal`](@ref) the model was fitted on fewer rows, those before the holdout.
+(`ctx.step`, see [`FeatureContext`](@ref)) of the first `z_history` value, counted from the
+forecaster's `origin`: the first (transformed) timestamp of the earliest usable series at
+fit time. It is `0` for the series that starts there, and so for a single series after
+[`fit`](@ref); after [`with_history`](@ref) it is `0` only for a history whose first
+transformed value is at the origin. `n_train` is the length of the history: the rows
+given to `fit`, or after [`with_history`](@ref) the rows of the new history, not the rows
+the models trained on. With [`SplitConformal`](@ref) the model was fitted on fewer rows,
+those before the holdout.
 
 Read them off a fitted panel forecaster via `f.series`; for a single-series
 forecaster the same values are reachable directly as `f.y_history`, `f.t_last`,
@@ -408,17 +412,18 @@ The result of [`fit`](@ref): the immutable spec plus everything needed to
 forecast: the trained models (one for [`Recursive`](@ref), `max_horizon` for
 [`Direct`](@ref)), the training target history (needed to compute lag features
 at forecast time), the first/last training timestamps, the stable feature
-column order, and the origin. Use with [`forecast`](@ref).
+column order, and the origin. Use with [`forecast`](@ref); [`with_history`](@ref)
+returns another one with the same models and a newer history in `series`.
 
 `fitted.models` holds the trained models, each with the trained copy of the
 spec's model as `.model` and its MLJ fitresult as `.fitresult`.
 `fitted.series` holds one [`SeriesState`](@ref) per series. `fitted.origin` is the
 timestamp of the first transformed value (the first row the features can use) of the
 earliest series at fit time, the zero of the step counter that `Fourier` and custom
-features read; it is `nothing` for a forecaster built by hand without one. For a single
-series, `fitted.y_history`, `fitted.t_last`, `fitted.t_start` and
-`fitted.n_train` read its one state directly; on a panel they throw an
-`ArgumentError` pointing at `fitted.series`.
+features read; [`with_history`](@ref) keeps it. It is `nothing` for a forecaster built by
+hand without one. For a single series, `fitted.y_history`, `fitted.t_last`,
+`fitted.t_start` and `fitted.n_train` read its one state directly; on a panel they throw
+an `ArgumentError` pointing at `fitted.series`.
 
 # Example
 ```julia
@@ -468,10 +473,11 @@ Base.propertynames(f::FittedForecaster, private::Bool=false) =
 """
     nseries(f::FittedForecaster) -> Int
 
-The number of series the forecaster was fitted on: `1` for a single series, or
-the number of usable series in the panel. Series too short for the feature set
-are skipped at fit time, so this can be smaller than the number of ids in the
-input.
+The number of series of the forecaster: `1` for a single series, or the number of
+usable series in the panel. Series too short for the feature set are skipped at fit
+time, so this can be smaller than the number of ids in the input. After
+[`with_history`](@ref) it is the number of usable series of the history, whatever the
+training panel held.
 
 # Example
 ```julia
@@ -508,6 +514,116 @@ function fit(fc::Forecaster, data)
     return _fit_spec(fc, tbl)
 end
 
+"""
+    with_history(f::FittedForecaster, data) -> FittedForecaster
+
+Forecast from a newer history with the models of `f`, without training them again. `data`
+is the full history of every series to forecast, not the rows to append: a Tables.jl
+table with the spec's time and target columns and, for a panel, the id column. Other
+columns are ignored, the [`Exogenous`](@ref) ones included (`forecast`'s `future` still
+carries them for the steps after the new end). `data` must follow the rules of
+[`fit`](@ref): sorted, gap-free and duplicate-free time per series.
+
+The result has the type of `f`, so [`forecast`](@ref), [`forecast_samples`](@ref),
+[`nseries`](@ref) and `show` work unchanged. It shares `f.models`, `f.spec`,
+`f.feature_names` and `f.origin` with `f` and changes neither `f` nor `data`. Each series
+is rebuilt from `data`: its history, its last and first timestamps, its row count and its
+[`TargetTransform`](@ref), which is fitted again on the history given
+(as `fit` fits it per series). `f.origin` stays the zero of the step counter that
+`Fourier` and custom features read, so the models see the steps they were trained on.
+A series must start, at its first transformed value, on or after `f.origin`; the error
+names the earliest allowed first row, which is `f.origin` minus the rows the transform
+drops times `freq`. A later start (a rolling window) is fine.
+
+A panel needs no match with the training ids. An id of `data` that `f` never saw forecasts
+from its own history and its own transform state (a cold start: the global model
+extrapolates as it would at `fit`); an id of `f` that `data` lacks is dropped, and
+`nseries` counts the series of `data`. A series with at most as many rows as the
+feature set and transform need is skipped with a warning, as in `fit`; if none is long
+enough the call throws. The models are fixed, so the error then asks for a longer
+history, not for fewer lags.
+
+With [`ConformalSeasonalPool`](@ref), `forecast` and `forecast_samples` give exactly what
+they give after `fit(f.spec, data)`. A [`SplitConformal`](@ref) forecaster is refused: its
+errors measure the head model on the holdout of the data it was fitted on, which a new
+history does not change; refit with `fit(f.spec, data)`.
+
+# Hazards
+
+- The models do not learn from the new rows. Refit when the series has drifted.
+- The transform state is fitted on the history you pass, while the models learned the
+  scale of the old one. Pass the full history. [`Deseasonalize`](@ref) adjusts nothing
+  below three seasons, and its seasonality test can change on any new history, so a model
+  trained on adjusted values can lose or gain the adjustment. [`MeanScale`](@ref) over
+  few rows is noisy.
+- A history that ends before the training end gives forecasts from models that already
+  saw the later rows, which is not out-of-sample. [`backtest`](@ref) gives honest scores;
+  `with_history` is not a backtest.
+- `show` reports the rows of the new history, and `n_train` is that count, not the number
+  of rows the models trained on.
+- A `Month(1)` history must lie on the same month-end grid as the training data.
+
+# Example
+```julia
+fitted = fit(fc, df_until_june)
+g = with_history(fitted, df_until_july)   # same models, the July history
+forecast(g, 28)                           # 28 steps after the end of df_until_july
+```
+"""
+function with_history(f::FittedForecaster, data)
+    fc = f.spec
+    tbl = normalize_table(data)
+    f.origin === nothing && throw(ArgumentError(
+        "with_history needs the training origin, but this FittedForecaster has " *
+        "`origin === nothing` because it was built by hand without one. Fit it with " *
+        "`fit`, or pass the origin as the sixth argument of FittedForecaster."))
+    _check_history(fc.intervals, f)
+    groups = _series_groups(fc, tbl)
+    states = _in_history() do
+        usable, short = _prepare_all(fc, groups; fix=_HISTORY_FIX)
+        _warn_short(fc, short)
+        return SeriesState[_history_state(f, p) for p in usable]
+    end
+    return FittedForecaster(fc, f.models, states, f.feature_names, Matrix{Float64}[],
+                            f.origin)
+end
+
+const _HISTORY_FIX = "Provide a longer history: the trained models fix the feature set."
+
+# Prefix only: the inner error keeps its own fix.
+function _in_history(f)
+    try
+        return f()
+    catch err
+        err isa ArgumentError || rethrow()
+        throw(ArgumentError("with_history: " * err.msg))
+    end
+end
+
+# Steps count from the kept origin, not the new first row.
+function _history_state(f::FittedForecaster, p)
+    fc = f.spec
+    return _in_series(fc, p.id) do
+        t1 = p.tz[fc.time][1]
+        typeof(t1) == typeof(f.origin) || throw(ArgumentError(
+            "the time column :$(fc.time) has element type $(typeof(t1)), but the " *
+            "models were trained on $(typeof(f.origin)) timestamps (origin " *
+            "$(f.origin)). Convert it (e.g. `Date.(col)` / `DateTime.(col)`) so " *
+            "timestamps compare equal."))
+        if t1 < f.origin
+            d = dropped_rows(fc.transform)
+            x = f.origin - d * fc.freq
+            throw(ArgumentError(
+                "the first transformed value is at $t1 (the series starts at " *
+                "$(p.t[1])), before the training origin $(f.origin), so the step " *
+                "counter would go negative. The earliest allowed first row is $x " *
+                "(the origin minus the $d rows the transform drops): drop the rows " *
+                "before $x, or refit with `fit(f.spec, data)`."))
+        end
+        return _series_state(p, _steps_between(f.origin, t1, fc.freq))
+    end
+end
+
 # One series: strict, one group, no copy.
 function _series_groups(fc::Forecaster{M,S,Nothing}, tbl::NamedTuple,
                         base=1:nrows(tbl)) where {M,S}
@@ -527,8 +643,11 @@ function _prepare_series(fc::Forecaster, id, sub::NamedTuple, rows)
     end
 end
 
+# with_history cannot cut lags: it passes its own fix.
+_fix_or(fix, default) = fix === nothing ? default : fix
+
 # Raw length before a transform can fail, then after it.
-function _prepare_all(fc::Forecaster{M,S,Nothing}, groups) where {M,S}
+function _prepare_all(fc::Forecaster{M,S,Nothing}, groups; fix=nothing) where {M,S}
     id, sub, rows = only(groups)
     n = nrows(sub)
     if n ≤ minhistory(fc)
@@ -536,8 +655,9 @@ function _prepare_all(fc::Forecaster{M,S,Nothing}, groups) where {M,S}
         target_vector(sub, fc.target, rows)
         throw(ArgumentError(
             "not enough data: $(_needs_clause(fc, "training row")), but the data has " *
-            "only $n rows. Provide at least $(minhistory(fc) + 1) rows or reduce " *
-            "$(_reduce_hint(fc))."))
+            "only $n rows. " *
+            _fix_or(fix, "Provide at least $(minhistory(fc) + 1) rows or reduce " *
+                         "$(_reduce_hint(fc)).")))
     end
     p = _prepare_series(fc, id, sub, rows)
     nz, mh = nrows(p.tz), minhistory(fc.features)
@@ -545,9 +665,10 @@ function _prepare_all(fc::Forecaster{M,S,Nothing}, groups) where {M,S}
         "not enough data: the feature set needs $mh history rows before the first " *
         "usable training row, but the data has only $nz rows after the transform, " *
         "which dropped $(n - nz) of the $n rows and declares " *
-        "$(dropped_rows(fc.transform)) in `dropped_rows`. Provide at least " *
-        "$(n - nz + mh + 1) rows (if the transform always drops $(n - nz)), reduce " *
-        "lags/windows, or make `dropped_rows` return the rows the transform drops."))
+        "$(dropped_rows(fc.transform)) in `dropped_rows`. " *
+        _fix_or(fix, "Provide at least $(n - nz + mh + 1) rows (if the transform " *
+                     "always drops $(n - nz)), reduce lags/windows, or make " *
+                     "`dropped_rows` return the rows the transform drops.")))
     return [p], Tuple{Any,Int}[]
 end
 
@@ -576,6 +697,7 @@ _fit_fold(iv, fc, tbl, base) = _fit_point(fc, tbl, base)
 # No-ops unless an interval method limits levels or rows.
 _check_support(iv, f, lv, h, who) = nothing
 _check_calibratable(iv, fc, tbl) = nothing
+_check_history(iv, f) = nothing
 _check_fold_rows(iv, fc, origins, t_all) = nothing
 _fold_train_rows(iv, fc, groups, cut, train_rows, k, origin) = train_rows
 

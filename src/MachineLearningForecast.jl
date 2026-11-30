@@ -26,7 +26,8 @@ interface: any MLJ `Deterministic` regressor is a valid base model, and a
   `forecast(f, h; levels=(80, 95))` adds interval columns and
   [`forecast_samples`](@ref) returns the draws; [`crps`](@ref), [`Coverage`](@ref) and
   the other scores measure them.
-- [`fit`](@ref) / [`forecast`](@ref) as a functional pair; [`backtest`](@ref)
+- [`fit`](@ref) / [`forecast`](@ref) as a functional pair, and [`with_history`](@ref) to
+  forecast from a newer history with the models already trained; [`backtest`](@ref)
   for expanding-window cross-validation, [`summarize`](@ref) for its scores;
   [`tune`](@ref) for pipeline tuning with an extensible ask!/tell!
   [`TuningStrategy`](@ref) interface.
@@ -48,8 +49,8 @@ import Random
 import Statistics
 import Tables
 
-export Forecaster, FittedForecaster, fit, forecast, forecast_samples, backtest,
-       BacktestResult, summarize,
+export Forecaster, FittedForecaster, fit, with_history, forecast, forecast_samples,
+       backtest, BacktestResult, summarize,
        FeatureSet, Lag, RollingMean, RollingStd, RollingMin, RollingMax,
        Diff, Calendar, Fourier, Exogenous, CustomFeature,
        TargetFeature, TimeFeature, ExogenousFeature,

@@ -540,6 +540,12 @@ end
 _strategy(f::FittedForecaster) = f.spec.strategy
 _strategy(fc::Forecaster) = fc.strategy
 
+# A new history leaves the errors on the old rows.
+_check_history(iv::SplitConformal, f) = throw(ArgumentError(
+    "intervals=$iv cannot be used with `with_history`: its errors measure the head " *
+    "model on the holdout of the data it was fitted on, which a new history does not " *
+    "change. Refit with `fit(f.spec, data)`."))
+
 # Direct's own horizon check goes first, so its text stands.
 function _check_support(iv::SplitConformal, f, lv, h, who)
     _check_horizon(f, h)

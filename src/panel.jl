@@ -69,10 +69,11 @@ _series_groups(fc::Forecaster{M,S,Symbol}, tbl::NamedTuple,
                base=1:nrows(tbl)) where {M,S} = panel_groups(fc, tbl, base)
 
 # One pass in table order names the first bad series.
-function _prepare_all(fc::Forecaster{M,S,Symbol}, groups) where {M,S}
+function _prepare_all(fc::Forecaster{M,S,Symbol}, groups; fix=nothing) where {M,S}
     mh = minhistory(fc)
     usable = nothing
     short = Tuple{Any,Int}[]
+    lost = nothing
     for (id, sub, rows) in groups
         if nrows(sub) ≤ mh
             # The raw length rules it out, so no transform sees it.
@@ -83,15 +84,31 @@ function _prepare_all(fc::Forecaster{M,S,Symbol}, groups) where {M,S}
         p = _prepare_series(fc, id, sub, rows)
         if nrows(p.tz) ≤ minhistory(fc.features)
             push!(short, (id, nrows(p.tz)))
+            lost === nothing && (lost = (id, nrows(sub), nrows(p.tz)))
         else
             usable = usable === nothing ? [p] : _push_widen!(usable, p)
         end
     end
-    usable === nothing && throw(ArgumentError(
-        "no series has enough rows to train on: $(_needs_clause(fc, "row")), and " *
-        "the longest series has $(maximum(last, short; init=0)). Provide longer " *
-        "series or reduce $(_reduce_hint(fc))."))
+    usable === nothing && throw(ArgumentError(_none_usable(fc, short, lost, fix)))
     return usable, short
+end
+
+_none_usable(fc::Forecaster, short, ::Nothing, fix) =
+    "no series has enough rows to train on: $(_needs_clause(fc, "row")), and " *
+    "the longest series has $(maximum(last, short; init=0)). " *
+    _fix_or(fix, "Provide longer series or reduce $(_reduce_hint(fc)).")
+
+# The transform dropped more rows than it declared.
+function _none_usable(fc::Forecaster, short, lost::Tuple, fix)
+    id, n, nz = lost
+    mh = minhistory(fc.features)
+    return "no series has enough rows to train on: the feature set needs $mh history " *
+           "rows before the first usable row, but series $(fc.id)=$(repr(id)) has " *
+           "only $nz rows after the transform, which dropped $(n - nz) of its $n rows " *
+           "and declares $(dropped_rows(fc.transform)) in `dropped_rows`. " *
+           _fix_or(fix, "Provide at least $(n - nz + mh + 1) rows in that series (if " *
+                        "the transform always drops $(n - nz)), reduce lags/windows, " *
+                        "or make `dropped_rows` return the rows the transform drops.")
 end
 
 function _warn_short(fc::Forecaster, short)

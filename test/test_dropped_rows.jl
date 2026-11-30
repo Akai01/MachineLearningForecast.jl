@@ -225,10 +225,23 @@ import MachineLearningForecast as M
                             "(0 rows)") fit(fcs, panel("long" => 30, "tiny" => 2))
             @test nseries(f) == 1
         end
+        # It names the series, rows lost and rows declared.
+        pmsg(id, nz, n, d, need) =
+            "no series has enough rows to train on: the feature set needs 1 history " *
+            "rows before the first usable row, but series unique_id=\"$id\" has only " *
+            "$nz rows after the transform, which dropped 3 of its $n rows and " *
+            "declares $d in `dropped_rows`. Provide at least $need rows in that " *
+            "series (if the transform always drops 3), reduce lags/windows, or make " *
+            "`dropped_rows` return the rows the transform drops."
+        @test_throws pmsg("a", 1, 4, 0, 5) fit(fc, panel("a" => 4, "b" => 3))
+        # A series short before the transform does not hide it.
+        @test_throws pmsg("b", 0, 3, 0, 5) fit(fc, panel("x" => 1, "b" => 3))
+        fup = spec(TestModels.LinAR(1.0, 0.0); transform=TestModels.UnderDeclared(3, 1))
+        @test_throws pmsg("a", 1, 4, 1, 5) fit(fup, panel("a" => 4, "b" => 3))
         @test_throws("no series has enough rows to train on: the feature set needs 1 " *
                      "history rows before the first usable row, and the longest " *
                      "series has 1. Provide longer series or reduce lags/windows.",
-                     fit(fc, panel("a" => 4, "b" => 3)))
+                     fit(fc, panel("a" => 1, "b" => 1)))
         # A single series fails after the transform, as before.
         @test_throws("the feature set needs 1 history rows before the first usable " *
                      "training row, but the data has only 1 rows",
