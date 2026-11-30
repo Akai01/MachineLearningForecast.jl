@@ -121,7 +121,7 @@
                        sprint(show, mk(Spy(); weights=Recency(30))))
         @test occursin(", weights=EqualPerSeries()",
                        sprint(show, mk(Spy(); id=:u, weights=EqualPerSeries())))
-        @test fieldnames(Forecaster)[end] === :weights
+        @test fieldnames(Forecaster)[end - 1] === :weights
         @test :weights in C.TUNABLE_FIELDS
     end
 
@@ -204,9 +204,9 @@
         # The frame's own weights are copied, never scaled in place.
         w0 = exp2.(-(10 .- (1:10)) ./ 3)
         keep = copy(w0)
-        out = C._model_weights(Recency(3), w0, nothing, [10], "the model")
+        out = C._model_weights(Recency(3), w0, nothing, [10], "the model", nothing)
         @test w0 == keep && out !== w0 && isapprox(mean(out), 1; rtol=1e-12)
-        out = C._model_weights(ColumnWeights(:w), w0, nothing, [10], "the model")
+        out = C._model_weights(ColumnWeights(:w), w0, nothing, [10], "the model", nothing)
         @test out == keep
     end
 

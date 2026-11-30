@@ -19,6 +19,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   construction otherwise; `SeasonalNaive` accepts any spec and ignores it. With
   `SplitConformal` the weights shape the head model only; `backtest` and `tune` refit with
   them per fold.
+- `Forecaster` takes `max_rows=` (`nothing`, the default, or a whole number `>= 1`): each
+  model trains on the last `max_rows` pairs of each series, a hard window on the training
+  rows. The cap is applied after the features were built from the whole history and, under
+  `Direct`, after the shift, so every horizon model keeps the pairs whose target is among
+  the last `max_rows` rows of the series; a series with fewer pairs uses all of them. The
+  target transform's state, the lags, the step counter and `n_train` still describe the
+  whole history, and weights are computed over the kept rows. With `SplitConformal` the
+  cap shapes the head model only; `SeasonalNaive` and `with_history` ignore it;
+  `backtest` and `tune` refit with it per fold. An all-zero `ColumnWeights` error suggests
+  raising `max_rows` when a cap is set and some rows have positive weight.
 
 - README section and an index-page recipe "Forecast from newer data without refitting"
   for `with_history`, with a single-series and a panel cold-start example run by the
@@ -231,11 +241,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- `weights` is a tunable `Forecaster` field: `tune` grids and `reconstruct` accept it, and
-  their error messages list `:model, :features, :strategy, :transform, :weights` as the
-  tunable fields.
+- `weights` and `max_rows` are tunable `Forecaster` fields: `tune` grids and `reconstruct`
+  accept them, and their error messages list `:model, :features, :strategy, :transform,
+  :weights, :max_rows` as the tunable fields.
 - `Forecaster` gains a type parameter for the weight spec, `Forecaster{M,S,I,X,U,W}`, and
-  a last field `weights`; code that spells the parameters or the field order must follow.
+  the last fields `weights` and `max_rows`; code that spells the parameters or the field
+  order must follow.
 - The "no series has enough rows to train on" error of a panel now names the series, the
   rows its transform dropped and the rows the transform declares in `dropped_rows`, when
   the transform dropped rows it did not declare and every series is left too short (the

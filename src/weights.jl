@@ -210,22 +210,26 @@ end
 _model_label(::Recursive, i) = "the model"
 _model_label(::Direct, i) = "the step-$i model"
 
+_raise(::Nothing, w) = ""
+_raise(cap, w) = any(!iszero, w) ? "raise max_rows (now $cap), " : ""
+
 # w[to] after the shift; w itself is never mutated.
-_model_weights(::EqualWeights, w, to, counts, label) = nothing
-function _model_weights(::Recency, w, to, counts, label)
+_model_weights(::EqualWeights, w, to, counts, label, cap) = nothing
+function _model_weights(::Recency, w, to, counts, label, cap)
     v = to === nothing ? copy(w) : w[to]
     v .*= length(v) / sum(v)
     return v
 end
-function _model_weights(spec::ColumnWeights, w, to, counts, label)
+function _model_weights(spec::ColumnWeights, w, to, counts, label, cap)
     v = to === nothing ? w : w[to]
     all(iszero, v) && throw(ArgumentError(
         "ColumnWeights(:$(spec.column)): the weights of the rows $label trains on are " *
         "all zero, so it has nothing to learn from. Give some of those rows a positive " *
-        "weight, or use another weight spec."))
+        "weight, $(_raise(cap, w))or use another weight spec."))
     return v
 end
-function _model_weights(::EqualPerSeries, w, to, counts, label)
+
+function _model_weights(::EqualPerSeries, w, to, counts, label, cap)
     N, S = sum(counts), count(>(0), counts)
     v = Vector{Float64}(undef, N)
     o = 0

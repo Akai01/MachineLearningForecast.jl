@@ -6,7 +6,8 @@ const RESERVED_OUTPUT_NAMES = (:origin, :step, :y, :y_hat, :sample, :fold)
 
 """
     Forecaster(model; features, strategy=Recursive(), freq, target=:y, time=:ds, id=nothing,
-               transform=NoTransform(), intervals=nothing, weights=EqualWeights())
+               transform=NoTransform(), intervals=nothing, weights=EqualWeights(),
+               max_rows=nothing)
 
 Immutable forecasting specification.
 
@@ -51,6 +52,18 @@ Immutable forecasting specification.
   otherwise. With an interval method the weights shape the point model only (with
   [`SplitConformal`](@ref), the model fitted without the holdout); the interval's errors
   stay unweighted. `weights` is tunable.
+- `max_rows`: `nothing` (the default, every row) or a whole number `>= 1`: each model
+  trains on the last `max_rows` pairs of each series only, a hard window on the training
+  rows (a series with fewer uses all of them). It is applied after the features were
+  built from the whole history and, under [`Direct`](@ref), after the shift, so every
+  horizon model keeps the pairs whose target is among the last `max_rows` rows of the
+  series. The target transform's state, the lags and rolling windows, the step counter
+  and `n_train` still describe the whole history. Weights are computed over the kept
+  rows. With [`SplitConformal`](@ref) the cap shapes the model fitted without the
+  holdout, so "the last rows" are the rows before the holdout; [`with_history`](@ref)
+  trains nothing and ignores it, and [`SeasonalNaive`](@ref) ignores it too. Under
+  [`backtest`](@ref) every fold refits, so each fold caps its own prefix. `max_rows` is
+  tunable; for a gradual alternative see [`Recency`](@ref).
 
 Fit with [`fit`](@ref), which returns a [`FittedForecaster`](@ref); the spec
 itself is never mutated.
@@ -67,6 +80,13 @@ panel = Forecaster(model;
                    features=FeatureSet(Lag(1), Lag(7)),
                    strategy=Recursive(), freq=Day(1),
                    target=:y, time=:ds, id=:unique_id)
+
+# train each model on the last 730 rows of every series only
+capped = Forecaster(model; features=FeatureSet(Lag(1), Lag(7)), freq=Day(1),
+                    max_rows=730)
+
+# choose the cap by backtesting
+tune(capped, df; grid=(max_rows=[nothing, 365, 730],), horizon=14, initial=730)
 ```
 """
 struct Forecaster{M,S<:ForecastStrategy,I<:Union{Nothing,Symbol},X<:TargetTransform,U,
@@ -81,12 +101,14 @@ struct Forecaster{M,S<:ForecastStrategy,I<:Union{Nothing,Symbol},X<:TargetTransf
     transform::X
     intervals::U
     weights::W
+    max_rows::Union{Nothing,Int}
     function Forecaster(model; features, strategy::ForecastStrategy=Recursive(), freq,
                         target::Symbol=:y, time::Symbol=:ds,
                         id::Union{Nothing,Symbol}=nothing,
                         transform::TargetTransform=NoTransform(), intervals=nothing,
-                        weights=EqualWeights())
+                        weights=EqualWeights(), max_rows=nothing)
         weights isa WeightSpec || _notspec(weights)
+        _check_max_rows(max_rows)
         features isa FeatureSet || throw(ArgumentError(
             "features must be a FeatureSet such as FeatureSet(Lag(1), Lag(7)), got " *
             "$(repr(features)). Wrap the features in FeatureSet(...)."))
@@ -166,8 +188,18 @@ struct Forecaster{M,S<:ForecastStrategy,I<:Union{Nothing,Symbol},X<:TargetTransf
         return new{typeof(model),typeof(strategy),typeof(id),typeof(transform),
                    typeof(intervals),typeof(weights)}(model, features, strategy, freq,
                                                       target, time, id, transform,
-                                                      intervals, weights)
+                                                      intervals, weights, max_rows)
     end
+end
+
+_check_max_rows(::Nothing) = nothing
+function _check_max_rows(max_rows)
+    fix = "Pass the number of last training rows to keep, e.g. max_rows=365, or " *
+          "nothing for no cap."
+    _whole(max_rows, "max_rows", fix)
+    max_rows ≥ 1 || throw(ArgumentError(
+        "max_rows must be a whole number ≥ 1 or nothing, got $max_rows. $fix"))
+    return nothing
 end
 
 """
@@ -216,13 +248,14 @@ _history_who(fc::Forecaster) = iszero(dropped_rows(fc.transform)) ?
                                "the feature set and transform need"
 
 """
-Fields `reconstruct` (and so `tune`) may override. The data-shape fields
-(`freq`, `target`, `time`, `id`) stay fixed: they describe the data, not the
-model. `intervals` stays fixed too: a `SplitConformal` forecaster publishes a model fitted
-without its last `holdout` rows, so changing it changes `y_hat`; compare interval
-settings with `backtest`.
+Fields `reconstruct` (and so `tune`) may override: the model, the features, the
+strategy, the transform and the training-set controls `weights` and `max_rows`. The
+data-shape fields (`freq`, `target`, `time`, `id`) stay fixed: they describe the data,
+not the model. `intervals` stays fixed too: a `SplitConformal` forecaster publishes a
+model fitted without its last `holdout` rows, so changing it changes `y_hat`; compare
+interval settings with `backtest`.
 """
-const TUNABLE_FIELDS = (:model, :features, :strategy, :transform, :weights)
+const TUNABLE_FIELDS = (:model, :features, :strategy, :transform, :weights, :max_rows)
 
 """
 Throw unless every key in `ks` is tunable. A name that is not a field is
@@ -275,7 +308,8 @@ fit time. It is `0` for the series that starts there, and so for a single series
 transformed value is at the origin. `n_train` is the length of the history: the rows
 given to `fit`, or after [`with_history`](@ref) the rows of the new history, not the rows
 the models trained on. With [`SplitConformal`](@ref) the model was fitted on fewer rows,
-those before the holdout.
+those before the holdout, and a `max_rows` cap trains the models on the last rows only
+(see [`Forecaster`](@ref)); neither changes the history or `n_train`.
 
 Read them off a fitted panel forecaster via `f.series`; for a single-series
 forecaster the same values are reachable directly as `f.y_history`, `f.t_last`,
@@ -357,8 +391,9 @@ struct TrainingFrame{D<:NamedTuple}
     anchors::Vector{Anchor}
 end
 
-# Recursive never gathers, so it needs no anchors.
-_anchors(::Recursive, fs) = Anchor[]
+# Recursive pairs are unshifted, so any anchor works.
+_anchors(::Recursive, fs) =
+    fill!(Vector{Anchor}(undef, length(outputnames(fs))), AtTarget())
 _anchors(::Direct, fs) = anchors(fs)
 
 # One series: its frame as is, no copy.
@@ -379,20 +414,26 @@ end
 _stack_weights(frames) = first(frames).w === nothing ? nothing :
                          reduce(vcat, [fr.w for fr in frames])
 
-# Pairs (j, j+i-1); nothing means the frame as is.
-function _pairs(::Forecaster{M,S,Nothing}, lens, i) where {M,S}
-    i == 1 && return (nothing, nothing, lens)
+_cap(::Nothing, c) = c
+_cap(m::Int, c) = min(m, c)
+
+# The last pairs (j, j+i-1); nothing means the frame as is.
+function _pairs(fc::Forecaster{M,S,Nothing}, lens, i) where {M,S}
     n = only(lens)
-    return (1:(n - i + 1), i:n, [max(n - i + 1, 0)])
+    c = max(n - i + 1, 0)
+    k = _cap(fc.max_rows, c)
+    i == 1 && k == c && return (nothing, nothing, lens)
+    return ((c - k + 1):c, (c - k + i):n, [k])
 end
-function _pairs(::Forecaster{M,S,Symbol}, lens, i) where {M,S}
-    i == 1 && return (nothing, nothing, lens)
-    counts = map(n -> max(n - i + 1, 0), lens)
+function _pairs(fc::Forecaster{M,S,Symbol}, lens, i) where {M,S}
+    counts = map(n -> _cap(fc.max_rows, max(n - i + 1, 0)), lens)
+    i == 1 && counts == lens && return (nothing, nothing, lens)
     m = sum(counts)
     from, to = Vector{Int}(undef, m), Vector{Int}(undef, m)
     k = o = 0
     for (n, c) in zip(lens, counts)
-        for j in 1:c
+        c0 = max(n - i + 1, 0)
+        for j in (c0 - c + 1):c0
             k += 1
             from[k], to[k] = o + j, o + j + i - 1
         end
@@ -403,7 +444,8 @@ end
 
 function _design(fc::Forecaster, tf::TrainingFrame, i)
     from, to, counts = _pairs(fc, tf.lens, i)
-    w = _model_weights(fc.weights, tf.w, to, counts, _model_label(fc.strategy, i))
+    w = _model_weights(fc.weights, tf.w, to, counts, _model_label(fc.strategy, i),
+                       fc.max_rows)
     (from === nothing || to === nothing) && return (tf.X, tf.y, w)
     cols = Vector{Vector{Float64}}(undef, length(tf.X))
     for c in eachindex(cols)
@@ -612,7 +654,8 @@ history does not change; refit with `fit(f.spec, data)`.
 
 # Hazards
 
-- The models do not learn from the new rows. Refit when the series has drifted.
+- The models do not learn from the new rows. Refit when the series has drifted. A
+  `max_rows` cap of the spec has no effect here: nothing is trained.
 - The transform state is fitted on the history you pass, while the models learned the
   scale of the old one. Pass the full history. [`Deseasonalize`](@ref) adjusts nothing
   below three seasons, and its seasonality test can change on any new history, so a model
@@ -1094,7 +1137,8 @@ function Base.show(io::IO, fc::Forecaster)
           ispanel(fc) ? ", id=:$(fc.id)" : "",
           fc.transform isa NoTransform ? "" : ", transform=$(fc.transform)",
           fc.intervals === nothing ? "" : ", intervals=$(fc.intervals)",
-          fc.weights isa EqualWeights ? "" : ", weights=$(fc.weights)", ")")
+          fc.weights isa EqualWeights ? "" : ", weights=$(fc.weights)",
+          fc.max_rows === nothing ? "" : ", max_rows=$(fc.max_rows)", ")")
 end
 
 function Base.show(io::IO, f::FittedForecaster)

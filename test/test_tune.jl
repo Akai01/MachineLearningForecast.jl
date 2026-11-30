@@ -310,7 +310,7 @@ end
         @testset "a candidate key :$name is recorded as failed, not a column" begin
             msg = "ArgumentError: cannot reconstruct Forecaster with unknown field " *
                   ":$name; valid fields are :model, :features, :strategy, " *
-                  ":transform, :weights."
+                  ":transform, :weights, :max_rows."
             for m in (DecisionTreeRegressor(max_depth=2, rng=StableRNG(1)),
                       EvoTreeRegressor(nrounds=5))
                 fcm = Forecaster(m; features=FeatureSet(Lag(1)), freq=Day(1))
@@ -405,7 +405,7 @@ end
         alt = (model=EvoTreeRegressor(nrounds=7), features=FeatureSet(Lag(3)),
                strategy=Direct(2), freq=Hour(1), target=:v, time=:t, id=:uid,
                transform=LastScale(3), intervals=MLF.PoolIntervals(7),
-               weights=Recency(4))
+               weights=Recency(4), max_rows=7)
         # A new field must be added here, or this test fails.
         @test Set(keys(alt)) == Set(fieldnames(Forecaster))
         @test Set(MLF.TUNABLE_FIELDS) ⊆ Set(fieldnames(Forecaster))
@@ -446,7 +446,7 @@ end
         MLF = MachineLearningForecast
         fc = Forecaster(TestModels.LinAR(1.0, 0.0); features=FeatureSet(Lag(1)),
                         freq=Day(1))
-        tunable = ":model, :features, :strategy, :transform, :weights"
+        tunable = ":model, :features, :strategy, :transform, :weights, :max_rows"
         @test_throws ArgumentError MLF.reconstruct(fc; bogus=1)
         @test_throws "cannot reconstruct Forecaster with unknown field :bogus; valid " *
                      "fields are $tunable." MLF.reconstruct(fc; bogus=1)
@@ -477,7 +477,8 @@ end
                   EvoTreeRegressor(nrounds=5))
             fcm = Forecaster(m; features=FeatureSet(Lag(1)), freq=Day(1))
             msg = "ArgumentError: field :freq describes the data and cannot be tuned; " *
-                  "tunable fields are :model, :features, :strategy, :transform, :weights."
+                  "tunable fields are :model, :features, :strategy, :transform, " *
+                  ":weights, :max_rows."
             r = tune(fcm, df; tuner=ThirdPartyTuning.Replay(
                          NamedTuple[(freq=Day(2),), (strategy=Recursive(),)], 0),
                      max_evals=2, horizon=14, initial=90)

@@ -13,7 +13,10 @@ origin. The published forecast comes from the head model, forecasting from the f
 history. There is no second fit on all rows, so the errors in the pool are the errors of
 the model that forecasts. This means `y_hat` differs from a forecaster without
 `intervals`: the head model saw fewer rows, and `y_hat` changes when you add `intervals`.
-`fit` costs the model fits of one normal fit plus the error paths.
+`fit` costs the model fits of one normal fit plus the error paths. The `weights` and
+`max_rows` of the [`Forecaster`](@ref) shape the head model only: "the last rows" of a
+[`Recency`](@ref) weighting and of a cap are the rows before the holdout, and the errors in
+the pool stay unweighted.
 
 # Intervals and samples
 
