@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>Features · MachineLearningForecast.jl</title><meta name="title" content="Features · MachineLearningForecast.jl"/><meta property="og:title" content="Features · MachineLearningForecast.jl"/><meta property="twitter:title" content="Features · MachineLearningForecast.jl"/><meta name="description" content="Documentation for MachineLearningForecast.jl."/><meta property="og:description" content="Documentation for MachineLearningForecast.jl."/><meta property="twitter:description" content="Documentation for MachineLearningForecast.jl."/><meta property="og:url" content="https://Akai01.github.io/MachineLearningForecast.jl/methods/features/"/><meta property="twitter:url" content="https://Akai01.github.io/MachineLearningForecast.jl/methods/features/"/><link rel="canonical" href="https://Akai01.github.io/MachineLearningForecast.jl/methods/features/"/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img class="docs-light-only" src="../../assets/logo.svg" alt="MachineLearningForecast.jl logo"/><img class="docs-dark-only" src="../../assets/logo-dark.svg" alt="MachineLearningForecast.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">MachineLearningForecast.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><a class="tocitem" href="../../probabilistic/">Probabilistic forecasts</a></li><li><span class="tocitem">The mathematics</span><ul><li><a class="tocitem" href="../">Notation</a></li><li class="is-active"><a class="tocitem" href>Features</a><ul class="internal"><li><a class="tocitem" href="#The-window-at-row-t"><span>The window at row t</span></a></li><li><a class="tocitem" href="#Lags-and-differences"><span>Lags and differences</span></a></li><li><a class="tocitem" href="#Rolling-statistics"><span>Rolling statistics</span></a></li><li><a class="tocitem" href="#Rolling-quantiles"><span>Rolling quantiles</span></a></li><li><a class="tocitem" href="#Exponentially-weighted-mean"><span>Exponentially weighted mean</span></a></li><li><a class="tocitem" href="#Calendar-and-Fourier-terms"><span>Calendar and Fourier terms</span></a></li><li><a class="tocitem" href="#Covariates"><span>Covariates</span></a></li></ul></li></ul></li><li><a class="tocitem" href="../../conventions/">Leakage and conventions</a></li><li><a class="tocitem" href="../../models/">Using different models</a></li><li><a class="tocitem" href="../../tuning/">Tuning the models</a></li><li><span class="tocitem">API reference</span><ul><li><a class="tocitem" href="../../api/forecasting/">Forecasting</a></li><li><a class="tocitem" href="../../api/features/">Features</a></li><li><a class="tocitem" href="../../api/transforms/">Target transforms</a></li><li><a class="tocitem" href="../../api/backtesting/">Backtesting and metrics</a></li><li><a class="tocitem" href="../../api/probabilistic/">Intervals and scores</a></li><li><a class="tocitem" href="../../api/tuning/">Tuning</a></li></ul></li><li><a class="tocitem" href="../../references/">References</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">The mathematics</a></li><li class="is-active"><a href>Features</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Features</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/Akai01/MachineLearningForecast.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/Akai01/MachineLearningForecast.jl/blob/main/docs/src/methods/features.md#" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="What-the-features-compute"><a class="docs-heading-anchor" href="#What-the-features-compute">What the features compute</a><a id="What-the-features-compute-1"></a><a class="docs-heading-anchor-permalink" href="#What-the-features-compute" title="Permalink"></a></h1><p>A feature turns the past into numbers a model can read. For each row <span>$t$</span>, the row whose target the model must predict, one question decides everything: what does the model see? This page answers it feature by feature. Each answer has a formula, a small numeric example and a check that runs when the documentation is built. The symbols are those of the <a href="../#Notation">notation</a>; the source for the Fourier terms and the smoothed level is Hyndman and Athanasopoulos (2021), called FPP3 below, and for the quantile Hyndman and Fan (1996), both listed under <a href="../../references/">References</a>.</p><p>Every feature that reads the target sees the history before row <span>$t$</span> and nothing else: <span>$z_1, \dots, z_{t-1}$</span>, the target after the transform (<span>$y$</span> itself when there is none). In a <code>Recursive</code> forecast the values after the origin in that history are earlier predictions <span>$\hat z$</span>, never actuals. A <code>lag</code> below 1 is refused, as the first block below shows. The rules for the transform state and for covariates are on the <a href="../#Two-rules-about-the-past">notation page</a>.</p><p>Under <code>Direct</code> the row of the features and the row of the target differ. The model for horizon <span>$h$</span> reads the features of row <span>$T + 1$</span>, just after the origin <span>$T$</span>, and predicts row <span>$T + h$</span> (in training, row <span>$t$</span> and row <span>$t + h - 1$</span>). The formulas below are written for the feature row, and the covariates section works out what this does to a lag. The features that read the timestamp or the covariate of the row (<code>Calendar</code>, <code>Fourier</code>, <code>Exogenous</code>) are the exception: they are taken at the target row.</p><p>The first block sets up ten values, a helper that asks the package for a feature at row <span>$t$</span>, and a helper that prints a refusal. The helper builds exactly what the package builds while it trains or forecasts: a <code>FeatureContext</code> holding the history before the row, the row&#39;s timestamp and its step index.</p><pre><code class="language-julia hljs">using MachineLearningForecast, Dates, Statistics
+import MachineLearningForecast: FeatureContext, featurevalues!, outputnames, minhistory
+
+z = [12.0, 15.0, 11.0, 14.0, 18.0, 16.0, 20.0, 19.0, 23.0, 21.0]
+date_at(t) = Date(2022, 1, 1) + Day(t - 1)
+
+# What the package computes at row t, from z_1..z_{t-1} only.
+function at_row(f, t; series = z, step = t - 1)
+    ctx = FeatureContext(series[1:t-1], date_at(t), step, nothing)
+    out = zeros(length(outputnames(f)))
+    featurevalues!(out, f, ctx)
+    return out
+end
+
+msg(f) = try f(); println(&quot;(no error)&quot;) catch e
+    e isa ArgumentError ? println(e.msg) : rethrow()
+end
+
+msg(() -&gt; Lag(0))
+msg(() -&gt; RollingMean(3; lag = 0))
+msg(() -&gt; ExogenousLag(:price, 0))</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">lag must be ≥ 1, got Lag(0), which would leak the current or a future target. Use Lag(1) or a larger lag.
+RollingMean lag must be ≥ 1, got 0, which would include the current or a future target (leakage). Use lag=1, the default.
+ExogenousLag k must be ≥ 1, got 0 in ExogenousLag(:price, 0), which would use the current row&#39;s covariate, unknown when forecasting (leakage). Use k ≥ 1, or Exogenous(:price) with the value known in the future, passed in future.</code></pre><h2 id="The-window-at-row-t"><a class="docs-heading-anchor" href="#The-window-at-row-t">The window at row t</a><a id="The-window-at-row-t-1"></a><a class="docs-heading-anchor-permalink" href="#The-window-at-row-t" title="Permalink"></a></h2><p>A rolling feature looks at a window of <span>$w$</span> values that ends <span>$\ell$</span> steps before the row. The default is <span>$\ell = 1$</span>: the window ends at the last value you know. This is the picture for <span>$w = 4$</span> and <span>$\ell = 2$</span>.</p><pre><code class="language-text hljs">row index     t-6   t-5   t-4   t-3   t-2   t-1   t
+              z     z     z     z     z     z     ?
+                    [------ w = 4 ------]
+                                        ^ the window ends at t - l = t - 2
+              &lt;--- ctx.y = z_1 ... z_{t-1} ---&gt;
+                                                  ^ z_t and later: never passed</code></pre><p>The table lists every feature of this page, the column it writes and the number of history values <span>$\text{minhistory}$</span> it needs before it has a value. A row with less history has none, and training starts at the first row where every feature of the set is defined.</p><table><tr><th style="text-align: right">Feature</th><th style="text-align: right">Column</th><th style="text-align: right">Value at row <span>$t$</span></th><th style="text-align: right"><code>minhistory</code></th></tr><tr><td style="text-align: right"><code>Lag(k)</code></td><td style="text-align: right"><code>y_lag_k</code></td><td style="text-align: right"><span>$z_{t-k}$</span></td><td style="text-align: right"><span>$k$</span></td></tr><tr><td style="text-align: right"><code>Diff(k; lag=ℓ)</code></td><td style="text-align: right"><code>y_diff_k_lag_ℓ</code></td><td style="text-align: right"><span>$z_{t-\ell} - z_{t-\ell-k}$</span></td><td style="text-align: right"><span>$k + \ell$</span></td></tr><tr><td style="text-align: right"><code>RollingMean</code>, <code>RollingStd</code>, <code>RollingMin</code>, <code>RollingMax</code>, <code>RollingMedian</code></td><td style="text-align: right"><code>y_rollmean_w_lag_ℓ</code>, ...</td><td style="text-align: right">a statistic of the window</td><td style="text-align: right"><span>$w + \ell - 1$</span></td></tr><tr><td style="text-align: right"><code>RollingQuantile(w, q; lag=ℓ)</code></td><td style="text-align: right"><code>y_rollquantile_w_q_lag_ℓ</code></td><td style="text-align: right">the <span>$q$</span>-quantile of the window</td><td style="text-align: right"><span>$w + \ell - 1$</span></td></tr><tr><td style="text-align: right"><code>EWM(α; lag=ℓ)</code></td><td style="text-align: right"><code>y_ewm_α_lag_ℓ</code></td><td style="text-align: right"><span>$v_{t-\ell}$</span></td><td style="text-align: right"><span>$\ell$</span></td></tr><tr><td style="text-align: right"><code>Calendar(parts...)</code></td><td style="text-align: right">the part names</td><td style="text-align: right">a function of the timestamp</td><td style="text-align: right">0</td></tr><tr><td style="text-align: right"><code>Fourier(m, P)</code></td><td style="text-align: right"><code>fourier_m_sin_k</code>, <code>fourier_m_cos_k</code></td><td style="text-align: right">sines and cosines of <span>$n$</span></td><td style="text-align: right">0</td></tr><tr><td style="text-align: right"><code>Exogenous(cols...)</code></td><td style="text-align: right">the column names</td><td style="text-align: right"><span>$x_t$</span></td><td style="text-align: right">0</td></tr><tr><td style="text-align: right"><code>ExogenousLag(col, k)</code></td><td style="text-align: right"><code>col_lag_k</code></td><td style="text-align: right"><span>$x_{t-k}$</span></td><td style="text-align: right"><span>$k$</span></td></tr></table><p><strong>Check it.</strong> The names and the history needs of the table, as the package reports them. In a column name a decimal point is written <code>_</code>, so <code>7.0</code> becomes <code>7_0</code>. The second part asks for a row with exactly <code>minhistory</code> values behind it, which works, and for one with a value fewer, which the package would never ask for and which fails.</p><pre><code class="language-julia hljs">features = (Lag(3), Diff(2; lag = 3), RollingMean(4; lag = 2),
+            RollingQuantile(4, 0.9; lag = 2), EWM(0.3), Fourier(7, 1),
+            Exogenous(:promo), ExogenousLag(:price, 5))
+expected = [:y_lag_3, :y_diff_2_lag_3, :y_rollmean_4_lag_2, :y_rollquantile_4_0_9_lag_2,
+            :y_ewm_0_3_lag_1, :fourier_7_0_sin_1, :fourier_7_0_cos_1, :promo, :price_lag_5]
+@assert reduce(vcat, outputnames.(features)) == expected
+
+@assert minhistory(Lag(3)) == 3
+@assert minhistory(Diff(2; lag = 3)) == 2 + 3
+@assert minhistory(RollingMean(4; lag = 2)) == 4 + 2 - 1
+@assert minhistory(RollingQuantile(4, 0.9; lag = 2)) == 4 + 2 - 1
+@assert minhistory(EWM(0.3; lag = 2)) == 2
+@assert minhistory(ExogenousLag(:price, 5)) == 5
+@assert all(minhistory(f) == 0 for f in (Calendar(:month), Fourier(7, 2), Exogenous(:promo)))
+
+has_value(f, t) = try at_row(f, t); true catch e; e isa BoundsError ? false : rethrow() end
+needs = (Lag(3), Diff(2; lag = 3), RollingMean(4; lag = 2), RollingMax(4; lag = 2),
+         RollingQuantile(4, 0.9; lag = 2))
+@assert all(has_value(f, minhistory(f) + 1) for f in needs)    # minhistory values behind row t
+@assert !any(has_value(f, minhistory(f)) for f in needs)       # one value fewer
+
+expected</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">9-element Vector{Symbol}:
+ :y_lag_3
+ :y_diff_2_lag_3
+ :y_rollmean_4_lag_2
+ :y_rollquantile_4_0_9_lag_2
+ :y_ewm_0_3_lag_1
+ :fourier_7_0_sin_1
+ :fourier_7_0_cos_1
+ :promo
+ :price_lag_5</code></pre><h2 id="Lags-and-differences"><a class="docs-heading-anchor" href="#Lags-and-differences">Lags and differences</a><a id="Lags-and-differences-1"></a><a class="docs-heading-anchor-permalink" href="#Lags-and-differences" title="Permalink"></a></h2><p><code>Lag(k)</code> is the value <span>$k$</span> steps back, and <code>Diff(k; lag=ℓ)</code> is the change over <span>$k$</span> steps, measured <span>$\ell$</span> steps back:</p><p class="math-container">\[\varphi_t = z_{t-k}, \qquad \varphi_t = z_{t-\ell} - z_{t-\ell-k},\]</p><p>where <span>$\varphi_t$</span> is the value of the feature at row <span>$t$</span>. <code>Lag(1)</code> is the value just before the row, <code>Diff(1)</code> the last change you saw. A lag of seven on daily data is the same weekday last week. Each costs <span>$O(1)$</span> per row (<code>Diff</code> reads two values).</p><p><strong>Check it.</strong> At row <span>$t = 9$</span> the history is <span>$z_1, \dots, z_8$</span>. The block reads the values by their index, from the formulas, and compares them with the package.</p><pre><code class="language-julia hljs">t = 9
+lag_hand  = [z[t - k] for k in 1:3]                    # Lag(1), Lag(2), Lag(3)
+diff_hand = [z[t - 1] - z[t - 1 - 2],                  # Diff(2; lag=1)
+             z[t - 3] - z[t - 3 - 1]]                  # Diff(1; lag=3)
+
+lag_pkg  = [only(at_row(Lag(k), t)) for k in 1:3]
+diff_pkg = [only(at_row(Diff(2), t)), only(at_row(Diff(1; lag = 3), t))]
+
+@assert lag_hand == lag_pkg
+@assert diff_hand == diff_pkg
+(lags = lag_pkg, diffs = diff_pkg)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(lags = [19.0, 20.0, 16.0], diffs = [3.0, -2.0])</code></pre><h2 id="Rolling-statistics"><a class="docs-heading-anchor" href="#Rolling-statistics">Rolling statistics</a><a id="Rolling-statistics-1"></a><a class="docs-heading-anchor-permalink" href="#Rolling-statistics" title="Permalink"></a></h2><p>The window at row <span>$t$</span> holds the <span>$w$</span> values that end <span>$\ell$</span> steps before it:</p><p class="math-container">\[W_t = \{ z_{t-\ell-w+1}, \dots, z_{t-\ell} \}.\]</p><p>The five features compute one number from <span>$W_t$</span>. Write its sorted values as <span>$u_{(1)} \le \dots \le u_{(w)}$</span>.</p><p class="math-container">\[\begin{aligned}
+\text{mean} &amp;= \frac1w \sum_{u \in W_t} u, \qquad
+\text{std} = \sqrt{\frac{1}{w-1} \sum_{u \in W_t} (u - \text{mean})^2}, \\
+\text{min} &amp;= u_{(1)}, \qquad \text{max} = u_{(w)}, \\
+\text{median} &amp;= \begin{cases} u_{((w+1)/2)} &amp; w \text{ odd}, \\
+  \tfrac12 \bigl(u_{(w/2)} + u_{(w/2+1)}\bigr) &amp; w \text{ even}. \end{cases}
+\end{aligned}\]</p><p>The standard deviation divides by <span>$w - 1$</span>, as <code>Statistics.std</code> does, so <code>RollingStd</code> needs <span>$w \ge 2$</span>. A <code>NaN</code> in the window gives <code>NaN</code> for every statistic. Since <span>$\ell \ge 1$</span>, the window never reaches <span>$z_t$</span>. A fit reads the window once per row, which costs <span>$O(T w)$</span> for <span>$T$</span> rows.</p><p><strong>Check it.</strong> The window is cut from <span>$z$</span> by the index formula, the five statistics are written out, and the block repeats the comparison for an even and an odd window.</p><pre><code class="language-julia hljs">window(z, t, w, ℓ) = z[(t - ℓ - w + 1):(t - ℓ)]
+
+function median_hand(W)
+    u = sort(W); w = length(u)
+    isodd(w) ? u[(w + 1) ÷ 2] : (u[w ÷ 2] + u[w ÷ 2 + 1]) / 2
+end
+
+function stats_hand(W)
+    w = length(W)
+    m = sum(W) / w
+    [m, sqrt(sum((W .- m) .^ 2) / (w - 1)), minimum(W), maximum(W), median_hand(W)]
+end
+
+stats_pkg(w, ℓ, t) = [only(at_row(f, t))
+    for f in (RollingMean(w; lag = ℓ), RollingStd(w; lag = ℓ), RollingMin(w; lag = ℓ),
+              RollingMax(w; lag = ℓ), RollingMedian(w; lag = ℓ))]
+
+@assert all(stats_hand(window(z, 9, w, ℓ)) ≈ stats_pkg(w, ℓ, 9) for (w, ℓ) in ((4, 2), (5, 1), (3, 3)))
+
+zn = copy(z); zn[6] = NaN                     # z_6 lies inside the window of row 9
+nan_features = (RollingMean(4; lag = 2), RollingStd(4; lag = 2), RollingMin(4; lag = 2),
+                RollingMax(4; lag = 2), RollingMedian(4; lag = 2),
+                RollingQuantile(4, 0.9; lag = 2), EWM(0.3))
+@assert all(isnan(only(at_row(f, 9; series = zn))) for f in nan_features)
+
+(window = window(z, 9, 4, 2), mean_std_min_max_median = round.(stats_pkg(4, 2, 9); digits = 2))</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(window = [14.0, 18.0, 16.0, 20.0], mean_std_min_max_median = [17.0, 2.58, 14.0, 20.0, 17.0])</code></pre><h2 id="Rolling-quantiles"><a class="docs-heading-anchor" href="#Rolling-quantiles">Rolling quantiles</a><a id="Rolling-quantiles-1"></a><a class="docs-heading-anchor-permalink" href="#Rolling-quantiles" title="Permalink"></a></h2><p><code>RollingQuantile(w, q; lag=ℓ)</code> is the <span>$q$</span>-quantile of the same window. The package uses the type 7 estimate of Hyndman and Fan (1996), the one of <code>Statistics.quantile</code>. With the window sorted as above,</p><p class="math-container">\[r = (w-1)\,q + 1, \qquad j = \lfloor r \rfloor, \qquad g = r - j, \qquad
+u_{(j)} + g\,\bigl(u_{(j+1)} - u_{(j)}\bigr).\]</p><p>The value lies <span>$g$</span> of the way from <span>$u_{(j)}$</span> to the next order statistic. So <span>$q = 0$</span> is the minimum, <span>$q = 1$</span> the maximum (there <span>$j = w$</span> and <span>$g = 0$</span>) and <span>$q = 0.5$</span> the median. A <code>NaN</code> in the window gives <code>NaN</code>. Each row copies its window to select the order statistics, so a fit costs <span>$O(T w)$</span>, like the other rolling features.</p><p><strong>Check it.</strong> The formula, written out, for an even window (4 values, lag 2) and an odd one (5 values, lag 1). At <span>$w = 5$</span> and <span>$q = 0.25$</span> the position <span>$r = 2$</span> is a whole number and <span>$g = 0$</span>.</p><pre><code class="language-julia hljs">function quantile_hand(W, q)
+    u = sort(W); w = length(u)
+    r = (w - 1) * q + 1
+    j = floor(Int, r); g = r - j
+    j == w ? u[w] : u[j] + g * (u[j + 1] - u[j])
+end
+
+levels = (0.0, 0.1, 0.25, 0.5, 0.9, 1.0)
+for (w, ℓ) in ((4, 2), (5, 1))
+    win = window(z, 9, w, ℓ)
+    q_hand = [quantile_hand(win, q) for q in levels]
+    q_pkg  = [only(at_row(RollingQuantile(w, q; lag = ℓ), 9)) for q in levels]
+    @assert q_hand ≈ q_pkg
+    @assert q_pkg[1] == minimum(win) &amp;&amp; q_pkg[end] == maximum(win)
+    @assert q_pkg[4] ≈ median_hand(win)
+end
+W5 = window(z, 9, 5, 1)
+@assert quantile_hand(W5, 0.25) == sort(W5)[2]                  # r = 2, g = 0
+
+(q = levels, value = round.([only(at_row(RollingQuantile(4, q; lag = 2), 9)) for q in levels]; digits = 2))</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(q = (0.0, 0.1, 0.25, 0.5, 0.9, 1.0), value = [14.0, 14.6, 15.5, 17.0, 19.4, 20.0])</code></pre><h2 id="Exponentially-weighted-mean"><a class="docs-heading-anchor" href="#Exponentially-weighted-mean">Exponentially weighted mean</a><a id="Exponentially-weighted-mean-1"></a><a class="docs-heading-anchor-permalink" href="#Exponentially-weighted-mean" title="Permalink"></a></h2><p><code>EWM(α; lag=ℓ)</code> is the level of simple exponential smoothing (FPP3, section 8.1). The level <span>$v_j$</span> is a mix of the newest value and the level before it, with <span>$0 &lt; \alpha \le 1$</span>:</p><p class="math-container">\[v_1 = z_1, \qquad v_j = \alpha\, z_j + (1 - \alpha)\, v_{j-1} \quad (j \ge 2).\]</p><p>At row <span>$t$</span> the feature is <span>$v_{t-\ell}$</span>, the level after the last value <span>$\ell$</span> steps back. Unrolling the recursion for <span>$J = t - \ell$</span> gives the weight each value carries:</p><p class="math-container">\[v_J = \sum_{i=0}^{J-2} \alpha (1-\alpha)^i\, z_{J-i} \;+\; (1-\alpha)^{J-1} z_1 .\]</p><p>The weights fall geometrically with age, and they sum to 1. A larger <span>$\alpha$</span> forgets faster, and <span>$\alpha = 1$</span> is <code>Lag(ℓ)</code> for finite values (after a <code>NaN</code> or infinite value the level stays <code>NaN</code>, while <code>Lag</code> recovers).</p><p>The start <span>$v_1 = z_1$</span> is our choice. FPP3 treats the starting level as a parameter to estimate, and other starts exist (an average of the first values, for instance). Ours has no parameter and needs one value, but it means that the first rows are dominated by <span>$z_1$</span>: <span>$z_1$</span> keeps the weight <span>$(1-\alpha)^{J-1}$</span>. To skip them, add a feature with a larger <code>minhistory</code>, such as <code>Lag(30)</code>. The level starts at the first value of the history the forecaster holds, so after <code>with_history</code> it starts at the new history&#39;s first value. A <code>NaN</code> in the history gives <code>NaN</code>. A fit makes one pass over each series, <span>$O(T)$</span>; a forecast step recomputes the level from the whole history, <span>$O(\text{history})$</span>.</p><p><strong>Check it.</strong> The block uses the unrolled form, not the recursion, as the formula. It prints the weights for <span>$t = 9$</span> and <span>$\ell = 1$</span> (<span>$J = 8$</span>), the weights of <span>$z_8, z_7, \dots, z_2$</span> then of <span>$z_1$</span>.</p><pre><code class="language-julia hljs">function ewm_weights(α, J)
+    [[α * (1 - α)^i for i in 0:(J - 2)]; (1 - α)^(J - 1)]   # z_J, ..., z_2, then z_1
+end
+
+function ewm_hand(z, t, α, ℓ)
+    J = t - ℓ
+    values = [[z[J - i] for i in 0:(J - 2)]; z[1]]
+    sum(ewm_weights(α, J) .* values)
+end
+
+α = 0.3
+@assert all(ewm_hand(z, 9, α, ℓ) ≈ only(at_row(EWM(α; lag = ℓ), 9)) for ℓ in (1, 2, 5))
+@assert sum(ewm_weights(α, 8)) ≈ 1
+@assert only(at_row(EWM(1.0; lag = 2), 9)) == only(at_row(Lag(2), 9))   # alpha = 1
+@assert only(at_row(EWM(α; lag = 3), 4)) == z[1]                        # the first row with a value
+
+round.(ewm_weights(α, 8); digits = 3)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">8-element Vector{Float64}:
+ 0.3
+ 0.21
+ 0.147
+ 0.103
+ 0.072
+ 0.05
+ 0.035
+ 0.082</code></pre><h2 id="Calendar-and-Fourier-terms"><a class="docs-heading-anchor" href="#Calendar-and-Fourier-terms">Calendar and Fourier terms</a><a id="Calendar-and-Fourier-terms-1"></a><a class="docs-heading-anchor-permalink" href="#Calendar-and-Fourier-terms" title="Permalink"></a></h2><p>These features read the row&#39;s timestamp and no target value, so they never leak. They are known for any future date.</p><p><code>Calendar(parts...)</code> writes one column per part, each the <code>Dates</code> function of the timestamp as a number:</p><table><tr><th style="text-align: right">Part</th><th style="text-align: right">Value</th><th style="text-align: right">Part</th><th style="text-align: right">Value</th></tr><tr><td style="text-align: right"><code>:year</code></td><td style="text-align: right">the year</td><td style="text-align: right"><code>:dayofweek</code></td><td style="text-align: right">1 (Monday) to 7</td></tr><tr><td style="text-align: right"><code>:quarter</code></td><td style="text-align: right">1 to 4</td><td style="text-align: right"><code>:dayofmonth</code></td><td style="text-align: right">1 to 31</td></tr><tr><td style="text-align: right"><code>:month</code></td><td style="text-align: right">1 to 12</td><td style="text-align: right"><code>:dayofyear</code></td><td style="text-align: right">1 to 366</td></tr><tr><td style="text-align: right"><code>:weekofyear</code></td><td style="text-align: right">the ISO week, 1 to 53</td><td style="text-align: right"><code>:hour</code>, <code>:minute</code></td><td style="text-align: right">0 to 23, 0 to 59 (a <code>DateTime</code> time column)</td></tr></table><p><code>Fourier(m, P)</code> gives a smooth seasonal shape of period <span>$m$</span> steps with <span>$P$</span> harmonics (FPP3 writes <span>$K$</span> for <span>$P$</span>; here <span>$K$</span> is taken by the conformal errors). With <span>$n$</span> the step index of the row:</p><p class="math-container">\[\sin\!\Bigl(\frac{2\pi k n}{m}\Bigr), \qquad \cos\!\Bigl(\frac{2\pi k n}{m}\Bigr),
+\qquad k = 1, \dots, P.\]</p><p>The columns come sines first, then cosines, <span>$2P$</span> in all. The period may be fractional, <code>365.25</code> for yearly data on daily rows. The step index <span>$n$</span> is 0 at the first timestamp of the transformed training series and grows by one per step, past the end of the data into the forecast, so the phase does not jump where the forecast starts. In a panel, <span>$n$</span> counts from the earliest usable series, so every series has the same values on the same date. <code>with_history</code> keeps that origin, so <span>$n$</span> need not be 0 at the first row of a new history.</p><p>To a linear model fitted by least squares it does not matter where <span>$n = 0$</span> sits. Shifting <span>$n$</span> turns each sine-cosine pair by a fixed angle, and the fitted coefficients turn with it. A tree is different: a split is a threshold on one column, and a shift changes what that column holds. This is why the series of a panel share one origin: one date gives one set of values everywhere.</p><p>The code reduces <span>$k n$</span> modulo <span>$m$</span> before it takes the sine: mathematically the value is the same, and whole periods repeat exactly. For a whole <span>$m$</span>, the harmonic <span>$m - k$</span> has the cosine of <span>$k$</span> and the opposite sine, and at <span>$k = m/2$</span> (even <span>$m$</span>) the sine is 0 for every <span>$n$</span>. So use <span>$P \le m/2$</span>, the bound of FPP3: a larger <span>$P$</span> only repeats columns, up to sign.</p><p><strong>Check it.</strong> The calendar values of 15 March 2022 are known by hand: a Tuesday, the 74th day of the year (31 + 28 + 15), in the 11th week (Monday 14 March is ten weeks after Monday 3 January, the first day of week 1). The Fourier terms are written from the formula, without the modulo. A second block fits two small trees to see where <span>$n$</span> starts, as the forecaster reports it.</p><pre><code class="language-julia hljs">parts = (:year, :quarter, :month, :weekofyear, :dayofweek, :dayofmonth, :dayofyear)
+known = [2022, 1, 3, 11, 2, 15, 74]
+ctx = FeatureContext(Float64[], Date(2022, 3, 15), 0, nothing)
+out = zeros(length(parts))
+featurevalues!(out, Calendar(parts...), ctx)
+@assert out == known
+
+fourier_hand(m, P, n) = [[sin(2π * k * n / m) for k in 1:P]; [cos(2π * k * n / m) for k in 1:P]]
+
+# A time feature reads no history, so the context carries none.
+function fourier_pkg(m, P, n)
+    out = zeros(2P)
+    featurevalues!(out, Fourier(m, P), FeatureContext(Float64[], date_at(n + 1), n, nothing))
+    return out
+end
+
+@assert fourier_hand(7, 2, 10) ≈ fourier_pkg(7, 2, 10)
+@assert fourier_hand(365.25, 3, 400) ≈ fourier_pkg(365.25, 3, 400)
+@assert fourier_pkg(7, 2, 3) ≈ fourier_pkg(7, 2, 10)             # one period apart
+v = fourier_pkg(7, 4, 8)
+@assert v[7] ≈ v[8]                                              # cos_3 = cos_4
+v = fourier_pkg(7, 6, 8)                                         # sin_1..6, then cos_1..6
+@assert all(v[k] ≈ -v[7 - k] &amp;&amp; v[6 + k] ≈ v[6 + 7 - k] for k in 1:3)
+@assert all(abs(fourier_pkg(4, 2, n)[2]) &lt; 1e-12 for n in 0:7)   # m = 4: sin_2 is 0
+
+(calendar = NamedTuple(zip(parts, out)), fourier_names = outputnames(Fourier(7, 2)))</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(calendar = (year = 2022.0, quarter = 1.0, month = 3.0, weekofyear = 11.0, dayofweek = 2.0, dayofmonth = 15.0, dayofyear = 74.0), fourier_names = [:fourier_7_0_sin_1, :fourier_7_0_sin_2, :fourier_7_0_cos_1, :fourier_7_0_cos_2])</code></pre><p><strong>Check it.</strong> Where <span>$n$</span> starts, as the fitted forecaster reports it: <code>origin</code> is the timestamp where <span>$n = 0$</span>, and <code>step0</code> the <span>$n$</span> of a series&#39; first transformed value. <code>Difference(1)</code> drops the first row, so <span>$n = 0$</span> is the second timestamp. A history that starts four days later has <span>$n = 4$</span> at its first row, and in a panel the series that starts ten days later has <span>$n = 10$</span>.</p><pre><code class="language-julia hljs">using MLJDecisionTreeInterface: DecisionTreeRegressor
+
+model = DecisionTreeRegressor(max_depth = 2, rng = 1)
+spec = Forecaster(model; features = FeatureSet(Lag(1), Fourier(7, 1)),
+                  transform = Difference(1), freq = Day(1))
+ds = collect(Date(2022, 1, 1):Day(1):Date(2022, 1, 30))
+y = [0.5i + sin(i^2) for i in 1:30]
+
+fitted = fit(spec, (ds = ds, y = y))
+@assert fitted.origin == Date(2022, 1, 2)
+@assert only(fitted.series).step0 == 0
+later = with_history(fitted, (ds = ds[5:end], y = y[5:end]))       # first row 5 January
+@assert later.origin == Date(2022, 1, 2)
+@assert only(later.series).step0 == 4
+
+panel = (id = [fill(&quot;A&quot;, 30); fill(&quot;B&quot;, 20)],
+         ds = [ds; collect(Date(2022, 1, 11):Day(1):Date(2022, 1, 30))],
+         y = [y; [10 + 0.5i + sin(i^2) for i in 1:20]])
+pfit = fit(Forecaster(model; features = FeatureSet(Lag(1), Fourier(7, 1)),
+                      transform = Difference(1), freq = Day(1), id = :id), panel)
+offsets = Dict(st.id =&gt; st.step0 for st in pfit.series)
+@assert pfit.origin == Date(2022, 1, 2)
+@assert offsets == Dict(&quot;A&quot; =&gt; 0, &quot;B&quot; =&gt; 10)
+(single_with_history = only(later.series).step0, panel = offsets)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">(single_with_history = 4, panel = Dict(&quot;B&quot; =&gt; 10, &quot;A&quot; =&gt; 0))</code></pre><h2 id="Covariates"><a class="docs-heading-anchor" href="#Covariates">Covariates</a><a id="Covariates-1"></a><a class="docs-heading-anchor-permalink" href="#Covariates" title="Permalink"></a></h2><p>A covariate is a column of the data that is not the target. Two features read it, and they differ in which row they read.</p><p><code>Exogenous(col)</code> reads the covariate of the row being predicted, <span>$x_t$</span>. Use it only when <span>$x_t$</span> is known in advance (a planned promotion, a price you set, a holiday). <code>forecast</code> takes it from the <code>future</code> table you pass; <code>backtest</code> takes it from the realised held-out rows, so its scores are ex-post (FPP3, section 7.6): they leave out the error of forecasting the covariate itself. For a covariate you would not know at the forecast origin, the backtest is therefore usually optimistic. <code>Exogenous</code> refuses <code>missing</code> and infinite values and passes <code>NaN</code> to the model.</p><p><code>ExogenousLag(col, k)</code> reads the covariate <span>$k$</span> steps before the row, as <code>Lag(k)</code> reads the target:</p><p class="math-container">\[\text{value at row } t = x_{t-k}, \qquad k \ge 1.\]</p><p>It needs no <code>future</code>, because it reads nothing after the origin, so its backtest is ex-ante.</p><p>Under <code>Direct</code> the history stops at the origin <span>$T$</span> for every horizon, so one <code>ExogenousLag(:price, k)</code> reads <span>$x_{T+1-k}$</span> at every <span>$h$</span>. The target is row <span>$T+h$</span>, so the covariate lies <span>$(T+h) - (T+1-k) = h + k - 1$</span> steps before it: the delay is <span>$k$</span> only at <span>$h = 1$</span>. <code>ExogenousLag.(:price, 1:H)</code> gives the model, at horizon <span>$h$</span>, the covariate at the delays <span>$h$</span> to <span>$h + H - 1$</span>. <code>Lag(k)</code> behaves the same way under <code>Direct</code>.</p><p>Under <code>Recursive</code>, step <span>$h$</span> would need <span>$x_{T+h-k}$</span>, which is known only for <span>$h \le k$</span>, so the horizon may not exceed the smallest <span>$k$</span> of the set. <code>backtest</code> refuses a longer one before it fits anything, and <code>forecast</code> before it makes any prediction. The recipe &quot;Observed covariates&quot; in <a href="../../conventions/">Leakage and conventions</a> shows the calls.</p><p><strong>Check it.</strong> <code>Exogenous</code> returns the row&#39;s own value. <code>ExogenousLag</code> needs the history of the covariate, which the five-argument <code>FeatureContext</code> carries as <code>past</code>. The covariate is <span>$x_i = 100 + i$</span>, so a value tells its index. The last part builds the context that <code>Direct</code> passes at every horizon, the history up to <span>$T = 8$</span>, and prints the delays that follow at <span>$h = 1, \dots, 4$</span>.</p><pre><code class="language-julia hljs">promo = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]
+t = 7
+ctx = FeatureContext(z[1:t-1], date_at(t), t - 1, (promo = promo[t],))
+out = zeros(1)
+featurevalues!(out, Exogenous(:promo), ctx)
+@assert out[1] == promo[t]
+
+x = collect(101.0:110.0)                          # x_i = 100 + i
+k = 3
+# Training: the row t reads x_{t-k}.
+ctx = FeatureContext(z[1:t-1], date_at(t), t - 1, nothing, (price = x[1:t-1],))
+featurevalues!(out, ExogenousLag(:price, k), ctx)
+@assert out[1] == x[t - k]
+
+# The context Direct passes at every horizon: the history up to T = 8.
+T = 8
+function lag_value(k)
+    ctx = FeatureContext(z[1:T], date_at(T + 1), T, nothing, (price = x[1:T],))
+    featurevalues!(out, ExogenousLag(:price, k), ctx)
+    return out[1]
+end
+index(k) = Int(lag_value(k) - 100)
+@assert all(index(k) == T + 1 - k for k in 1:3)
+delays(h) = [(T + h) - index(k) for k in 1:3]     # ExogenousLag.(:price, 1:3) at horizon h
+@assert all(delays(h) == collect(h:(h + 2)) for h in 1:4)
+@assert [(T + h) - index(3) for h in 1:4] == [h + 3 - 1 for h in 1:4]
+[delays(h) for h in 1:4]</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">4-element Vector{Vector{Int64}}:
+ [1, 2, 3]
+ [2, 3, 4]
+ [3, 4, 5]
+ [4, 5, 6]</code></pre><p>Under <code>Recursive</code> the limit is the smallest <span>$k$</span>. The call below asks for three steps with <code>ExogenousLag(:price, 2)</code>, and <code>backtest</code> refuses it before it fits a model.</p><pre><code class="language-julia hljs">price = [5 + sin(2π * i / 30) for i in 1:30]
+limited = Forecaster(DecisionTreeRegressor(max_depth = 2, rng = 1);
+                     features = FeatureSet(Lag(1), ExogenousLag(:price, 2)),
+                     strategy = Recursive(), freq = Day(1))
+text = try
+    backtest(limited, (ds = ds, y = y, price = price); horizon = 3, initial = 20)
+    &quot;&quot;
+catch e
+    e isa ArgumentError ? e.msg : rethrow()
+end
+@assert occursin(&quot;limits Recursive forecasts to 2 steps&quot;, text)
+println(text)</code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">ExogenousLag(:price, 2) limits Recursive forecasts to 2 steps, but backtest horizon=3 was requested. Use Direct(3), a lag of at least 3, or Exogenous with the values known in the future, passed in future.</code></pre></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../">« Notation</a><a class="docs-footer-nextpage" href="../../conventions/">Leakage and conventions »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Tuesday 1 December 2026 22:51">Tuesday 1 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
