@@ -321,6 +321,22 @@ MachineLearningForecast.untransform(::FussyDrop, z::AbstractVector{Float64},
                                     ::Nothing) = collect(z)
 MachineLearningForecast.dropped_rows(t::FussyDrop) = t.k
 
+"""
+A transform that drops `max(a + b * (length(y) ÷ 10), 0)` of its first rows
+without declaring it, so a shorter prefix of a series drops a different number
+of rows than the whole series: fewer for `b > 0`, more for `b < 0`.
+"""
+struct LengthDrop <: MachineLearningForecast.TargetTransform
+    a::Int
+    b::Int
+end
+function MachineLearningForecast.fit_transform(t::LengthDrop, y::AbstractVector{Float64})
+    k = max(t.a + t.b * (length(y) ÷ 10), 0)
+    return y[(k + 1):end], nothing
+end
+MachineLearningForecast.untransform(::LengthDrop, z::AbstractVector{Float64},
+                                    ::Nothing) = collect(z)
+
 "A transform that drops its first `k` rows without declaring it."
 struct QuietDrop <: MachineLearningForecast.TargetTransform
     k::Int
@@ -387,9 +403,9 @@ import MachineLearningForecast as M
 export rowvalues, columns
 
 "One row of `f`: its `featurevalues!` on a context built from the arguments."
-function rowvalues(f, y, t, step=0, exog=nothing)
+function rowvalues(f, y, t, step=0, exog=nothing; past=nothing)
     out = fill(NaN, length(M.outputnames(f)))
-    M.featurevalues!(out, f, M.FeatureContext(y, t, step, exog))
+    M.featurevalues!(out, f, M.FeatureContext(y, t, step, exog, past))
     return out
 end
 
@@ -430,5 +446,56 @@ outputnames(::DowTarget) = [:dayofweek]
 minhistory(::DowTarget) = 0
 featurevalues!(out, ::DowTarget, ctx) = (out[1] = dayofweek(ctx.t); nothing)
 anchor(::DowTarget) = M.AtTarget()
+
+end
+
+module PastProbes
+
+import MachineLearningForecast as M
+import MachineLearningForecast: outputnames, minhistory, featurevalues!, anchor,
+    pastcolumns
+
+"""
+Reads the history of the user column `col`: the last covariate value, the covariate
+history length and the target history length, which differ under `Recursive`.
+`tag` prefixes the output names, so several probes can share a set.
+"""
+struct PastProbe <: M.AbstractFeature
+    col::Symbol
+    tag::String
+end
+PastProbe(col::Symbol=:x) = PastProbe(col, "")
+
+_names(f::PastProbe) = [Symbol(f.tag, s) for s in ("p_last", "p_len", "y_len")]
+outputnames(f::PastProbe) = _names(f)
+minhistory(::PastProbe) = 3
+pastcolumns(f::PastProbe) = [f.col]
+anchor(::PastProbe) = M.AtOrigin()
+function featurevalues!(out, f::PastProbe, ctx)
+    p = ctx.past[f.col]
+    out[1] = p[end]
+    out[2] = length(p)
+    out[3] = length(ctx.y)
+    return nothing
+end
+
+"Reports the kind of the history of `:x`: Float64 elements, and a view or not."
+struct PastKind <: M.AbstractFeature end
+outputnames(::PastKind) = [:is_float, :is_view]
+minhistory(::PastKind) = 1
+pastcolumns(::PastKind) = [:x]
+anchor(::PastKind) = M.AtOrigin()
+function featurevalues!(out, ::PastKind, ctx)
+    p = ctx.past[:x]
+    out[1] = eltype(p) === Float64 ? 1.0 : 0.0
+    out[2] = p isa SubArray ? 1.0 : 0.0
+    return nothing
+end
+
+"Reports whether it sees a covariate history: 1.0 if `ctx.past` is `nothing`."
+struct NoPast <: M.TargetFeature end
+outputnames(::NoPast) = [:no_past]
+minhistory(::NoPast) = 1
+featurevalues!(out, ::NoPast, ctx) = (out[1] = ctx.past === nothing ? 1.0 : 0.0; nothing)
 
 end

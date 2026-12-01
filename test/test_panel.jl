@@ -1118,7 +1118,7 @@
             sa, sb = only(fs.series), only(fp.series)
             @test sa.id === nothing && sb.id == "a"
             for fld in (:y_history, :t_last, :t_start, :n_train, :z_history,
-                        :transform_state, :step0)
+                        :transform_state, :step0, :past)
                 @test isequal(getfield(sa, fld), getfield(sb, fld))
             end
             @test sa.step0 == 0
@@ -1722,7 +1722,7 @@
             hs = [5, 2, 3]
             run = @inferred M._StepRun(fp.spec.features, fp.spec.strategy,
                                        fp.feature_names, fp.series, hs,
-                                       grids_of(fp, hs), nothing)
+                                       grids_of(fp, hs), nothing, nothing)
             @test all(isconcretetype, fieldtypes(typeof(run)))
 
             # Columns are reused until the row count shrinks.

@@ -309,7 +309,11 @@ transformed value is at the origin. `n_train` is the length of the history: the 
 given to `fit`, or after [`with_history`](@ref) the rows of the new history, not the rows
 the models trained on. With [`SplitConformal`](@ref) the model was fitted on fewer rows,
 those before the holdout, and a `max_rows` cap trains the models on the last rows only
-(see [`Forecaster`](@ref)); neither changes the history or `n_train`.
+(see [`Forecaster`](@ref)); neither changes the history or `n_train`. `past` maps each user
+column that a feature reads as a lagged covariate to its observed history, aligned with
+`z_history` (the value at index `j` belongs to the row of `z_history[j]`, and the
+covariate itself is not transformed); it is empty when no feature does. A
+`SeriesState` built by hand with the eight leading arguments has an empty `past`.
 
 Read them off a fitted panel forecaster via `f.series`; for a single-series
 forecaster the same values are reachable directly as `f.y_history`, `f.t_last`,
@@ -332,7 +336,11 @@ struct SeriesState
     z_history::Vector{Float64}
     transform_state::Any
     step0::Int
+    past::Dict{Symbol,Vector{Float64}}
 end
+SeriesState(id, y_history, t_last, t_start, n_train, z_history, transform_state, step0) =
+    SeriesState(id, y_history, t_last, t_start, n_train, z_history, transform_state, step0,
+                Dict{Symbol,Vector{Float64}}())
 
 "What fit builds per series: its state and its training rows."
 struct SeriesFrame{D<:NamedTuple}
@@ -625,7 +633,8 @@ Forecast from a newer history with the models of `f`, without training them agai
 is the full history of every series to forecast, not the rows to append: a Tables.jl
 table with the spec's time and target columns and, for a panel, the id column. Other
 columns are ignored, the [`Exogenous`](@ref) ones included (`forecast`'s `future` still
-carries them for the steps after the new end). `data` must follow the rules of
+carries them for the steps after the new end), except the columns that features read as
+lagged covariates, which `data` must carry. `data` must follow the rules of
 [`fit`](@ref): sorted, gap-free and duplicate-free time per series.
 
 The result has the type of `f`, so [`forecast`](@ref), [`forecast_samples`](@ref),
@@ -744,7 +753,8 @@ function _prepare_series(fc::Forecaster, id, sub::NamedTuple, rows)
     return _in_series(fc, id) do
         yraw = target_vector(sub, fc.target, rows)
         tz, z, state = _transform_table(fc, sub, yraw)
-        return (; id, t=sub[fc.time], rows, yraw, tz, z, state)
+        past = _past_history(fc.features, tz, tz[fc.time])
+        return (; id, t=sub[fc.time], rows, yraw, tz, z, state, past)
     end
 end
 
@@ -782,7 +792,7 @@ _fit_origin(fc::Forecaster{M,S,Nothing}, usable) where {M,S} =
 _step0(fc, tz, origin) = _steps_between(origin, tz[fc.time][1], fc.freq)
 
 _series_state(p, step0) =
-    SeriesState(p.id, p.yraw, p.t[end], p.t[1], length(p.t), p.z, p.state, step0)
+    SeriesState(p.id, p.yraw, p.t[end], p.t[1], length(p.t), p.z, p.state, step0, p.past)
 
 function _fit_series(fc::Forecaster, p, origin)
     step0 = _step0(fc, p.tz, origin)
@@ -928,13 +938,14 @@ function _check_horizon(fc::Forecaster, h::Integer)
 end
 
 # A step loop's state; it holds no model type.
-struct _StepRun{S<:ForecastStrategy,G,E}
+struct _StepRun{S<:ForecastStrategy,G,E,P}
     features::FeatureSet
     strategy::S
     states::Vector{SeriesState}
     hs::Vector{Int}
     grids::G
     exog_rows::E
+    pasts::P
     histories::Vector{Vector{Float64}}
     scratch::Vector{Vector{Float64}}
     cols::Vector{Vector{Float64}}
@@ -944,7 +955,7 @@ struct _StepRun{S<:ForecastStrategy,G,E}
 end
 
 function _StepRun(features::FeatureSet, strategy, names::Vector{Symbol}, states, hs, grids,
-                  exog_rows)
+                  exog_rows, pasts)
     n = length(states)
     scratch = Vector{Vector{Float64}}(undef, length(names))
     cols = Vector{Vector{Float64}}(undef, length(names))
@@ -958,7 +969,7 @@ function _StepRun(features::FeatureSet, strategy, names::Vector{Symbol}, states,
         preds[k] = Vector{Float64}(undef, hs[k])
         active[k] = k
     end
-    return _StepRun(features, strategy, states, hs, grids, exog_rows,
+    return _StepRun(features, strategy, states, hs, grids, exog_rows, pasts,
                     _histories(strategy, states, hs), scratch, cols,
                     _feature_buffers(features), active, preds)
 end
@@ -983,7 +994,8 @@ function _fill_step!(run::_StepRun, s::Int, id::Union{Nothing,Symbol})
     for r in 1:m
         k = active[r]
         ex = run.exog_rows === nothing ? nothing : run.exog_rows[k][s]
-        ctx = _context(run.states[k], run.histories[k], run.grids[k][s], s, ex)
+        pa = run.pasts === nothing ? nothing : run.pasts[k]
+        ctx = _context(run.states[k], run.histories[k], run.grids[k][s], s, ex, pa)
         # A closure here would allocate on every row.
         try
             _fill_row!(run.scratch, run.bufs, run.features, ctx)
@@ -1017,7 +1029,9 @@ function _forecast_states(f::FittedForecaster, states, hs::Vector{Int}, grids, e
     strategy = spec.strategy
     hmax = maximum(hs)
     _check_horizon(f, hmax)
-    run = _StepRun(spec.features, strategy, f.feature_names, states, hs, grids, exog_rows)
+    pasts = _past_rows(spec.features, states)
+    run = _StepRun(spec.features, strategy, f.feature_names, states, hs, grids, exog_rows,
+                   pasts)
     # Reused across steps: a model must not keep Xnew.
     row = NamedTuple{Tuple(f.feature_names)}(Tuple(run.cols))
     for s in 1:hmax
@@ -1105,8 +1119,27 @@ function _new_time(v, T::Type, time::Symbol, i::Integer)
     return v
 end
 
-_context(st::SeriesState, y_hist::Vector{Float64}, t_next, s::Integer, exog_row) =
-    FeatureContext(y_hist, t_next, st.step0 + length(st.z_history) - 1 + s, exog_row)
+_context(st::SeriesState, y_hist::Vector{Float64}, t_next, s::Integer, exog_row,
+         past=nothing) =
+    FeatureContext(y_hist, t_next, st.step0 + length(st.z_history) - 1 + s, exog_row, past)
+
+# The stored histories, one NamedTuple per series: no copy.
+function _past_rows(features::FeatureSet, states)
+    names = past_columns(features)
+    isempty(names) && return nothing
+    return [_past_row_of(st, names) for st in states]
+end
+
+function _past_row_of(st::SeriesState, names::Vector{Symbol})
+    who = st.id === nothing ? "" : "of series $(repr(st.id)) "
+    for c in names
+        haskey(st.past, c) || throw(ArgumentError(
+            "the SeriesState $(who)holds no history of column :$c, " *
+            "which a feature reads. fit and with_history build it; a SeriesState made " *
+            "by hand passes it as its ninth argument, a Dict(:$c => values)."))
+    end
+    return NamedTuple{Tuple(names)}(Tuple(st.past[c] for c in names))
+end
 
 function _fill_row!(colvecs::Vector{Vector{Float64}}, bufs::Vector{Vector{Float64}},
                     features::FeatureSet, ctx::FeatureContext)

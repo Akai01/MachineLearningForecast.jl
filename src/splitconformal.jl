@@ -344,12 +344,26 @@ function _nonfinite_error(fc, p, o, j, v)
         "calibrates fewer steps.")
 end
 
+# End-aligned at row o: a prefix may drop other rows.
+function _past_slice(fc, p, o, n)
+    isempty(p.past) && return Dict{Symbol,Vector{Float64}}()
+    dz = length(p.yraw) - length(p.z)
+    o - n < dz && throw(ArgumentError(
+        "transform=$(fc.transform) drops $(o - n) rows of this prefix but the whole " *
+        "series drops $dz, so the covariate history of this origin would start " *
+        "before its first stored value. Use a transform that drops the same rows " *
+        "from every prefix, or remove the lagged covariate features."))
+    return Dict{Symbol,Vector{Float64}}(
+        c => v[(o - dz - n + 1):(o - dz)] for (c, v) in p.past)
+end
+
 # A fit on rows 1..o would get this state.
 function _pseudo_state(iv, fc, p, o, step0)
     yp = p.yraw[1:o]
     try
         _, z, state = _transform_table(fc, NamedTuple{(fc.target,)}((yp,)), yp)
-        return SeriesState(p.id, yp, p.t[o], p.t[1], o, z, state, step0)
+        past = _past_slice(fc, p, o, length(z))
+        return SeriesState(p.id, yp, p.t[o], p.t[1], o, z, state, step0, past)
     catch err
         err isa ArgumentError || rethrow()
         who = fc.id === nothing ? "" : "series $(fc.id)=$(repr(p.id)): "

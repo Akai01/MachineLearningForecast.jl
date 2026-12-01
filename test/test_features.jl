@@ -1044,7 +1044,7 @@ end
             ctx = M.FeatureContext([1.0, 2.0], Date(2022, 1, 3), 7, (promo=1.0,))
             @test ctx.y == [1.0, 2.0] && ctx.t == Date(2022, 1, 3)
             @test ctx.step === 7 && ctx.exog == (promo=1.0,)
-            @test fieldnames(M.FeatureContext) == (:y, :t, :step, :exog)
+            @test fieldnames(M.FeatureContext) == (:y, :t, :step, :exog, :past)
             @test !ismutabletype(M.FeatureContext{Vector{Float64},Date,Nothing})
             s = M.TrainingSeries(single.y, ds, single, 3)
             @test s.y === single.y && s.t === ds && s.data === single && s.step0 === 3

@@ -255,6 +255,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `FeatureContext` gains a last field `past` (`nothing`, or a `NamedTuple` of covariate
+  histories) and a type parameter, `FeatureContext{Y,T,E,P}`; the four-argument
+  constructor stays and gives `past = nothing`, and no existing feature reads it. An
+  `AtOrigin` feature may now read `ctx.past` as well as `ctx.y`. `SeriesState` gains a
+  last field `past::Dict{Symbol,Vector{Float64}}` (the histories of the columns that
+  lagged-covariate features read, aligned with `z_history`; empty for every feature set
+  that exists today); the eight-argument constructor stays and gives an empty `past`.
+  Code that matches all fields of either type must add the new one.
+  No forecast, fit or backtest changes.
 - `weights` and `max_rows` are tunable `Forecaster` fields: `tune` grids and `reconstruct`
   accept them, and their error messages list `:model, :features, :strategy, :transform,
   :weights, :max_rows` as the tunable fields.

@@ -32,7 +32,7 @@ describe under `Direct`; a feature that subtypes `AbstractFeature` directly must
 `TargetFeature` never sees the current or a later target value, so rolling and
 difference features require `lag ≥ 1`. Under `Direct` the history is fixed at
 the forecast origin. An `AtOrigin` feature (every `TargetFeature` by default)
-should read only `ctx.y`: under `Direct` its training column comes from the
+should read only `ctx.y` and `ctx.past`: under `Direct` its training column comes from the
 feature row, while `ctx.t` and `ctx.step` describe the feature row in training
 and the target row when forecasting. See [`anchor`](@ref).
 """
@@ -108,9 +108,11 @@ abstract type ExogenousFeature <: AbstractFeature end
 
 """
     FeatureContext(y, t, step, exog)
+    FeatureContext(y, t, step, exog, past)
 
 The row a feature is asked about, passed to [`featurevalues!`](@ref). It is
-read-only: do not keep a reference to it or to `y`.
+read-only: do not keep a reference to it or to `y` or `past`. The four-argument
+form has `past = nothing`.
 
 - `y`: the target history strictly before the row's target (a `Vector` when
   forecasting, a view in training). It is empty at the first row when
@@ -123,20 +125,31 @@ read-only: do not keep a reference to it or to `y`.
   `inputcolumns(f)` when forecasting, so index it by name). When `inputcolumns(f)` is
   empty it may be `nothing` or a `NamedTuple` (forecasting with another exogenous
   feature): do not read it then.
+- `past`: `nothing`, or a `NamedTuple` of the observed histories of the user columns
+  that features of this package read as lagged covariates, each an
+  `AbstractVector{Float64}` that ends strictly before the row's target (in training the
+  same length as `y`; when forecasting the stored history, the same for every step). An
+  `AtOrigin` feature may read it as well as `y`. In training it is `nothing` unless the
+  feature itself reads covariate histories; when forecasting it holds every such column
+  of the set (or is `nothing` if none). A feature of your own cannot ask for columns
+  yet: do not read it.
 
 # Example
 ```julia
 using Dates
 ctx = MachineLearningForecast.FeatureContext([1.0, 2.0, 3.0], Date(2022, 1, 4), 3, nothing)
 ctx.y[end]   # 3.0
+ctx.past     # nothing
 ```
 """
-struct FeatureContext{Y<:AbstractVector{Float64},T,E}
+struct FeatureContext{Y<:AbstractVector{Float64},T,E,P}
     y::Y
     t::T
     step::Int
     exog::E
+    past::P
 end
+FeatureContext(y, t, step, exog) = FeatureContext(y, t, step, exog, nothing)
 
 """
     TrainingSeries(y, t, data, step0)
@@ -215,11 +228,14 @@ function materialize!(out, f::AbstractFeature, s::TrainingSeries)
     for c in cols
         _require_input_column(s.data, c)
     end
+    pcols = unique(pastcolumns(f))
     columns = [Vector{Union{Missing,Float64}}(missing, length(s.y))
                for _ in outputnames(f)]
     source = isempty(cols) ? nothing :
              NamedTuple{Tuple(cols)}(Tuple(s.data[c] for c in cols))
-    _materialize_rows!(columns, f, s, source)
+    past = isempty(pcols) ? nothing :
+           NamedTuple{Tuple(pcols)}(Tuple(_past_column(s.data, c, f, s.t) for c in pcols))
+    _materialize_rows!(columns, f, s, source, past)
     for (name, col) in zip(outputnames(f), columns)
         push!(out, name => col)
     end
@@ -234,22 +250,47 @@ function _require_input_column(data::NamedTuple, c::Symbol)
     return nothing
 end
 
+function _past_column(data::NamedTuple, c::Symbol, f, t)
+    haskey(data, c) || throw(ArgumentError(
+        "feature $f reads the history of column :$c, which is not present in the " *
+        "data. Available columns: $(join(keys(data), ", ")). Add column :$c to the " *
+        "data (with_history needs it too), or remove the feature."))
+    return _past_values(data[c], c, f, t)
+end
+
+# A function barrier: data[c] is only known at run time.
+function _past_values(raw, c::Symbol, f, t)
+    vals = Vector{Float64}(undef, length(raw))
+    for i in eachindex(raw)
+        ismissing(raw[i]) && throw(ArgumentError(
+            "column :$c, read by $f, has a missing value at time $(t[i]). A lagged " *
+            "covariate column must be complete: impute it first (NaN is allowed)."))
+        vals[i] = _to_float(raw[i], c, t[i], "the training data")
+    end
+    return vals
+end
+
+_past_row(::Nothing, i) = nothing
+_past_row(past::NamedTuple, i) = map(c -> view(c, 1:(i - 1)), past)
+
 # Barriers keep the context type concrete in the row loops.
-function _materialize_rows!(columns, f, s::TrainingSeries, ::Nothing)
+function _materialize_rows!(columns, f, s::TrainingSeries, ::Nothing, past)
     buf = Vector{Float64}(undef, length(columns))
     for i in (minhistory(f) + 1):length(s.y)
-        ctx = FeatureContext(view(s.y, 1:(i - 1)), s.t[i], s.step0 + i - 1, nothing)
+        ctx = FeatureContext(view(s.y, 1:(i - 1)), s.t[i], s.step0 + i - 1, nothing,
+                             _past_row(past, i))
         _store_row!(columns, buf, f, ctx, i)
     end
     return nothing
 end
 
-function _materialize_rows!(columns, f, s::TrainingSeries, source::NamedTuple)
+function _materialize_rows!(columns, f, s::TrainingSeries, source::NamedTuple, past)
     buf = Vector{Float64}(undef, length(columns))
     for i in (minhistory(f) + 1):length(s.y)
         exog = map(col -> col[i], source)
         any(ismissing, values(exog)) && continue
-        ctx = FeatureContext(view(s.y, 1:(i - 1)), s.t[i], s.step0 + i - 1, exog)
+        ctx = FeatureContext(view(s.y, 1:(i - 1)), s.t[i], s.step0 + i - 1, exog,
+                             _past_row(past, i))
         _store_row!(columns, buf, f, ctx, i)
     end
     return nothing
@@ -740,6 +781,16 @@ inputcolumns(f::ExogenousFeature) = throw(ArgumentError(
     "$(nameof(typeof(f)))) = [...], a Vector{Symbol}."))
 
 """
+    pastcolumns(f) -> Vector{Symbol}
+
+Internal. The user columns whose history up to the row the feature `f` reads through
+`ctx.past`. `fit` and `with_history` store them per series (`SeriesState.past`), so
+unlike [`inputcolumns`](@ref) they are not asked of `future`. The default is `Symbol[]`.
+Not exported and not an extension point yet: only features of this package use it.
+"""
+pastcolumns(::AbstractFeature) = Symbol[]
+
+"""
     Anchor
 
 Abstract supertype of [`AtOrigin`](@ref) and [`AtTarget`](@ref): which row a
@@ -789,10 +840,10 @@ the `AtTarget` columns of the target row, which is what `forecast` feeds. A
 [`ExogenousFeature`](@ref) is `AtTarget`. A feature of any other kind must
 define it, otherwise an `ArgumentError` is thrown when `Direct` fits.
 
-An `AtOrigin` feature may read only `ctx.y`: its training value comes from the
-feature row and its forecast value from the origin, while `ctx.t`, `ctx.step`
-and `ctx.exog` describe the context's row (the feature row in training, the
-target row when forecasting), so reading them would train on one thing and
+An `AtOrigin` feature may read only `ctx.y` and `ctx.past`, the histories before the row:
+its training value comes from the feature row and its forecast value from the origin,
+while `ctx.t`, `ctx.step` and `ctx.exog` describe the context's row (the feature row in
+training, the target row when forecasting), so reading them would train on one thing and
 serve another. An `AtTarget` feature should not read `ctx.y`: under `Direct` it
 is trained on history up to the target row but served the history at the
 forecast origin. A feature that reads `ctx.t`, `ctx.step` or `ctx.exog` and not

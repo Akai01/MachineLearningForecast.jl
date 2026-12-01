@@ -104,6 +104,10 @@ anchor(f)                       # AtOrigin() or AtTarget() (only for direct Abst
   cannot use). At forecast time it may hold more columns than `inputcolumns(f)`, so
   index it by name. When `inputcolumns(f)` is empty it may be `nothing` or a
   `NamedTuple` (forecasting with another exogenous feature): do not read it then.
+- `ctx.past`: `nothing`, or the observed covariate histories that the package's own
+  lagged-covariate features read. An `AtOrigin` feature may read it as well as `ctx.y`;
+  a feature of your own cannot ask for columns yet: it may get `nothing` or a
+  `NamedTuple` (forecasting next to a lagged-covariate feature); do not read it.
 
 A feature's `anchor` is `AtOrigin` or `AtTarget`; see below.
 
@@ -126,9 +130,9 @@ A feature's `anchor` says which row its columns describe. A `TargetFeature` defa
 `AtOrigin` (the feature row: target history); a `TimeFeature` or `ExogenousFeature`
 defaults to `AtTarget` (the target row). `Direct` fitting shifts the two groups
 independently, so getting the anchor right matters. An `AtOrigin` feature may read only
-`ctx.y`: its training column comes from the feature row and its forecast value from the
-origin, while `ctx.t`, `ctx.step` and `ctx.exog` describe the context's row (the feature
-row in training, the target row when forecasting). An `AtTarget` feature should not read
+`ctx.y` and `ctx.past`: its training column comes from the feature row and its forecast
+value from the origin, while `ctx.t`, `ctx.step` and `ctx.exog` describe the context's
+row (the feature row in training, the target row when forecasting). An `AtTarget` feature should not read
 `ctx.y`: under `Direct` it is trained on history up to the target row but served the
 history at the forecast origin. A feature that reads `ctx.t`, `ctx.step` or `ctx.exog`
 and not `ctx.y` is `AtTarget`: subtype `TimeFeature` or `ExogenousFeature`, or define

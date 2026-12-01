@@ -91,6 +91,23 @@ function exogenous_columns(fs::FeatureSet)
     return cols
 end
 
+"The user columns whose history features read: `pastcolumns`, unique, in order."
+function past_columns(fs::FeatureSet)
+    cols = Symbol[]
+    for f in fs.features, c in pastcolumns(f)
+        c in cols || push!(cols, c)
+    end
+    return cols
+end
+
+function _past_history(fs::FeatureSet, tbl::NamedTuple, t)
+    past = Dict{Symbol,Vector{Float64}}()
+    for f in fs.features, c in pastcolumns(f)
+        haskey(past, c) || (past[c] = _past_column(tbl, c, f, t))
+    end
+    return past
+end
+
 """
     build_training_frame(fs, tbl, target, time, rows=1:nrows(tbl); step0=0) -> (X, y, keep)
 
