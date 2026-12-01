@@ -92,6 +92,11 @@ nmodels(s::Direct) = s.max_horizon
 
 horizon_limit(::Recursive) = typemax(Int)
 horizon_limit(s::Direct) = s.max_horizon
+
+# A lagged covariate can cap Recursive's horizon.
+horizon_limit(::Recursive, fs::FeatureSet) = minimum(_recursive_limit, fs.features)
+horizon_limit(s::Direct, ::FeatureSet) = s.max_horizon
+
 _feeds_back(::Recursive) = true
 _feeds_back(::Direct) = false
 _model_at(models, ::Recursive, s) = only(models)

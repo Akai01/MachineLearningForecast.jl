@@ -28,6 +28,7 @@ Diff
 Calendar
 Fourier
 Exogenous
+ExogenousLag
 CustomFeature
 MachineLearningForecast.AbstractFeature
 TargetFeature

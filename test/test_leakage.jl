@@ -5,6 +5,7 @@
     t = collect(Date(2022, 1, 3):Day(1):(Date(2022, 1, 3) + Day(n - 1)))
     y = 10 .+ cumsum(randn(rng, n))
     promo = Float64.(rand(rng, 0:1, n))
+    xcov = 5 .+ randn(rng, n)
 
     # Reads only h, so only its argument can leak.
     customs = [CustomFeature(:hist_mean, mean, 1),
@@ -72,7 +73,8 @@
 
     function table(series, ranges; panel, withy=true)
         cols = (ds=reduce(vcat, [s.t[r] for (s, r) in zip(series, ranges)]),
-                promo=reduce(vcat, [s.promo[r] for (s, r) in zip(series, ranges)]))
+                promo=reduce(vcat, [s.promo[r] for (s, r) in zip(series, ranges)]),
+                x=reduce(vcat, [s.x[r] for (s, r) in zip(series, ranges)]))
         withy && (cols = merge(cols,
             (y=reduce(vcat, [s.y[r] for (s, r) in zip(series, ranges)]),)))
         panel || return cols
@@ -111,7 +113,7 @@
         return bad
     end
 
-    function rewritten_cuts(fs, strat, series, cuts; panel)
+    function rewritten_cuts(fs, strat, series, cuts; panel, col=:y)
         mh = M.minhistory(fs)
         ranges = [1:length(s.y) for s in series]
         spec(m) = forecaster(m, fs, strat, panel)
@@ -122,8 +124,8 @@
         for (c, cut) in enumerate(cuts)
             ok = true
             for v in junk
-                alt_series = [(t=s.t, promo=s.promo,
-                               y=[s.y[1:k]; fill(v, length(s.y) - k)])
+                alt_series = [merge(s, NamedTuple{(col,)}(
+                                  ([s[col][1:k]; fill(v, length(s.y) - k)],)))
                               for (s, k) in zip(series, cut)]
                 alt = fit(spec(TestModels.KeepTrain()), table(alt_series, ranges; panel))
                 for i in 1:hmax
@@ -144,13 +146,14 @@
     end
 
     fs_all = FeatureSet(feats...)
-    single = [(t=t, y=y, promo=promo)]
+    single = [(t=t, y=y, promo=promo, x=xcov)]
     lens, starts, offs = (34, 31, 27), (0, 2, 5), (0, 2, -3)
     ragged = map(1:3) do k
         r = StableRNG(40 + k)
         tk = collect((Date(2022, 1, 3) + Day(starts[k])):Day(1):(Date(2022, 1, 3) +
                       Day(starts[k] + lens[k] - 1)))
-        (t=tk, y=5k .+ cumsum(randn(r, lens[k])), promo=Float64.(rand(r, 0:1, lens[k])))
+        (t=tk, y=5k .+ cumsum(randn(r, lens[k])), promo=Float64.(rand(r, 0:1, lens[k])),
+         x=5 .+ randn(r, lens[k]))
     end
     cuts_single = [[c] for c in (mh_all + 4):(n - 3)]
     cuts_ragged = [[c + o for o in offs] for c in (mh_all + 6):26]
@@ -222,6 +225,176 @@
                 kept = base.forecasts.fold .<= k
                 @test base.forecasts.y_hat[kept] == alt.forecasts.y_hat[kept]
                 k < 3 && @test base.forecasts.y_hat[.!kept] != alt.forecasts.y_hat[.!kept]
+            end
+        end
+    end
+
+    @testset "ExogenousLag reads the covariate strictly before the row" begin
+        LeakyLag = PastProbes.LeakyLag
+        batchx(f, xv) = columns(f, y, t, (ds=t, y=y, x=xv))
+        rowx(f, xv, i) = rowvalues(f, y[1:(i - 1)], t[i], i - 1, nothing;
+                                   past=(x=xv[1:(i - 1)],))
+
+        function leaksx(f)
+            acc = batchx(f, xcov)
+            truncated, rewritten = Int[], Int[]
+            for t0 in M.minhistory(f):(n - 1)
+                isequal(rowx(f, xcov, t0 + 1), [c[t0 + 1] for (_, c) in acc]) ||
+                    push!(truncated, t0)
+                changed = false
+                for v in junk
+                    x2 = copy(xcov)
+                    x2[(t0 + 1):end] .= v
+                    alt = batchx(f, x2)
+                    changed |= !all(isequal(a[1:(t0 + 1)], b[1:(t0 + 1)])
+                                    for ((_, a), (_, b)) in zip(acc, alt))
+                end
+                changed && push!(rewritten, t0)
+            end
+            return (; truncated, rewritten)
+        end
+
+        @testset "feature at every cut: $(repr(f))" for f in
+                (ExogenousLag(:x, 1), ExogenousLag(:x, 2), ExogenousLag(:x, 7))
+            r = leaksx(f)
+            @test r.truncated == Int[]
+            @test r.rewritten == Int[]
+        end
+
+        @testset "the feature checks catch a twin that reads the current row" begin
+            r = leaksx(LeakyLag(:x, 2))
+            @test r.truncated == collect(2:(n - 1))
+            @test r.rewritten == collect(2:(n - 1))
+            @test only(last.(batchx(LeakyLag(:x, 2), xcov)))[3:end] == xcov[3:end]
+        end
+
+        fs_x = FeatureSet(Lag(1), ExogenousLag(:x, 3), ExogenousLag(:x, 5),
+                          Exogenous(:promo))
+        fs_leak = FeatureSet(Lag(1), LeakyLag(:x, 3), Exogenous(:promo))
+        mh_x = M.minhistory(fs_x)
+        cuts_x1 = [[c] for c in (mh_x + 4):(n - 3)]
+        cuts_xr = [[c + o for o in offs] for c in (mh_x + 8):26]
+        shapes = ((single, cuts_x1, false), (ragged, cuts_xr, true))
+
+        @testset "end to end, $(nameof(typeof(strat))), panel=$panel" for
+                (strat, panel) in kinds
+            series, cuts, _ = panel ? shapes[2] : shapes[1]
+            @test length(cuts) > 10
+            @test skewed_cuts(fs_x, strat, series, cuts; panel) == Int[]
+            @test rewritten_cuts(fs_x, strat, series, cuts; panel, col=:x) == Int[]
+        end
+
+        @testset "the end-to-end checks catch a twin that reads the current row" begin
+            for strat in (Recursive(), Direct(3)), (series, cuts, panel) in shapes
+                all_cuts = collect(eachindex(cuts))
+                @test skewed_cuts(fs_leak, strat, series, cuts; panel) == all_cuts
+                @test rewritten_cuts(fs_leak, strat, series, cuts; panel,
+                                     col=:x) == all_cuts
+            end
+        end
+
+        @testset "a fit on a prefix forecasts the exact lagged covariate" begin
+            fs = FeatureSet(Lag(1), ExogenousLag(:x, 3))
+            for strat in (Recursive(), Direct(3)), cut in 9:(n - 3)
+                f = fit(Forecaster(TestModels.EchoColumn(:x_lag_3); features=fs,
+                                   strategy=strat, freq=Day(1)),
+                        (ds=t[1:cut], y=y[1:cut], x=xcov[1:cut]))
+                want = strat isa Direct ? fill(xcov[cut - 2], 3) : xcov[(cut - 2):cut]
+                @test forecast(f, 3).y_hat == want
+            end
+        end
+
+        @testset "backtest ignores the covariate after the origin, single series" begin
+            fs = FeatureSet(Lag(1), ExogenousLag(:x, 3), Calendar(:dayofweek))
+            data(xv) = (ds=t, y=y, x=xv)
+            bt(m, strat, xv) = backtest(Forecaster(m; features=fs, strategy=strat,
+                                                   freq=Day(1)), data(xv);
+                                        horizon=3, initial=20, step=5, metrics=(mae,))
+            learners = (() -> EvoTreeRegressor(nrounds=5),
+                        () -> DecisionTreeRegressor(max_depth=3, rng=StableRNG(1)))
+            combos = [(make, strat) for make in learners
+                      for strat in (Recursive(), Direct(3))]
+            @testset "$(nameof(typeof(make()))), $strat" for (make, strat) in combos
+                base = bt(make(), strat, xcov)
+                @test unique(base.forecasts.fold) == [1, 2, 3]
+                for k in 1:3
+                    x2 = copy(xcov)
+                    after = (20 + 5 * (k - 1) + 1):n
+                    x2[after] .= 1e6 .* (-1.0) .^ (1:length(after))
+                    alt = bt(make(), strat, x2)
+                    kept = base.forecasts.fold .<= k
+                    @test base.forecasts.y_hat[kept] == alt.forecasts.y_hat[kept]
+                    k < 3 && @test base.forecasts.y_hat[.!kept] !=
+                                   alt.forecasts.y_hat[.!kept]
+                end
+            end
+
+            @testset "the forecast is the covariate before the origin: $strat" for
+                    strat in (Recursive(), Direct(3))
+                echo(xv) = bt(TestModels.EchoColumn(:x_lag_3), strat, xv)
+                origins = (20, 25, 30)
+                want(xv) = reduce(vcat, [strat isa Direct ? fill(xv[o - 2], 3) :
+                                         xv[(o - 2):o] for o in origins])
+                base = echo(xcov)
+                @test base.forecasts.y_hat == want(xcov)
+                for (k, o) in enumerate(origins)
+                    x2 = copy(xcov)
+                    x2[o - 2] = 9999.0
+                    alt = echo(x2).forecasts
+                    @test alt.y_hat == want(x2)
+                    mine = alt.fold .== k
+                    @test alt.y_hat[mine] != base.forecasts.y_hat[mine]
+                    @test alt.y_hat[.!mine] == base.forecasts.y_hat[.!mine]
+                    # The covariate after the origin changes nothing.
+                    x3 = copy(xcov)
+                    x3[(o + 1):end] .= 4242.0
+                    @test echo(x3).forecasts.y_hat[alt.fold .<= k] ==
+                          base.forecasts.y_hat[alt.fold .<= k]
+                end
+            end
+        end
+
+        @testset "backtest ignores the covariate after the origin, panel" begin
+            fs = FeatureSet(Lag(1), ExogenousLag(:x, 3), Calendar(:dayofweek))
+            tbl = table(ragged, [1:length(s.y) for s in ragged]; panel=true)
+            bt(m, strat, xv) = backtest(
+                Forecaster(m; features=fs, strategy=strat, freq=Day(1), id=:id),
+                merge(tbl, (x=xv,)); horizon=3, initial=18, step=5, metrics=(mae,))
+            learners = (() -> EvoTreeRegressor(nrounds=5),
+                        () -> DecisionTreeRegressor(max_depth=3, rng=StableRNG(1)))
+            combos = [(make, strat) for make in learners
+                      for strat in (Recursive(), Direct(3))]
+            @testset "$(nameof(typeof(make()))), $strat" for (make, strat) in combos
+                base = bt(make(), strat, tbl.x)
+                @test unique(base.forecasts.fold) == [1, 2, 3]
+                for k in 1:3
+                    origin = t[1] + Day(18 + 5 * (k - 1) - 1)
+                    later = findall(>(origin), tbl.ds)
+                    x2 = copy(tbl.x)
+                    x2[later] .= 1e6 .* (-1.0) .^ (1:length(later))
+                    alt = bt(make(), strat, x2)
+                    kept = base.forecasts.fold .<= k
+                    @test base.forecasts.y_hat[kept] == alt.forecasts.y_hat[kept]
+                    k < 3 && @test base.forecasts.y_hat[.!kept] !=
+                                   alt.forecasts.y_hat[.!kept]
+                end
+            end
+
+            @testset "the forecast is the covariate before the origin" begin
+                echo(xv) = bt(TestModels.EchoColumn(:x_lag_3), Direct(3), xv).forecasts
+                base = echo(tbl.x)
+                for k in 1:3
+                    origin = t[1] + Day(18 + 5 * (k - 1) - 1)
+                    x2 = copy(tbl.x)
+                    x2[findall(==(origin - Day(2)), tbl.ds)] .= 7777.0
+                    alt = echo(x2)
+                    mine = alt.fold .== k
+                    @test all(==(7777.0), alt.y_hat[mine])
+                    @test base.y_hat[mine] != alt.y_hat[mine]
+                    x3 = copy(tbl.x)
+                    x3[findall(>(origin), tbl.ds)] .= 4242.0
+                    @test echo(x3).y_hat[alt.fold .<= k] == base.y_hat[alt.fold .<= k]
+                end
             end
         end
     end

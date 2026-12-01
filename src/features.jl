@@ -736,7 +736,9 @@ competitor's price, the weather) this typically understates the error of the rea
 ex-ante forecast, which also carries the error of forecasting the covariate. For
 covariates known in advance (calendar effects, planned promotions, prices you set)
 ex-ante and ex-post agree. To measure ex-ante error, supply in the held-out rows the
-covariate values that were available at the origin (a forecast, or a lagged column).
+covariate values that were available at the origin (a forecast, or a lagged column). A
+covariate known only up to the origin is the case of [`ExogenousLag`](@ref): it needs no
+`future`, and its backtest is ex-ante.
 
 # Example
 ```julia
@@ -865,6 +867,80 @@ anchor(f::AbstractFeature) = throw(ArgumentError(
     "exogenous). Subtype TargetFeature, TimeFeature or ExogenousFeature, or define " *
     "MachineLearningForecast.anchor(f::$(nameof(typeof(f)))) = " *
     "MachineLearningForecast.AtOrigin() or MachineLearningForecast.AtTarget()."))
+
+"""
+    ExogenousLag(col, k)
+
+The covariate `col` `k` steps before the row being forecast, `x_{t-k}` (`k = 1` is the
+latest value, at the origin), as feature column `<col>_lag_<k>` (`price_lag_7`). Use it for a covariate that is *observed* only up
+to the origin (a competitor's price, the weather, a parent total), the one kind
+[`Exogenous`](@ref) cannot take because `future` would have to supply its unknown
+values. Requires a whole number `k ≥ 1` (a `Bool` is refused) and `col` a `Symbol`; the
+column must be in the data of `fit` and `with_history`, complete (`missing` and `±Inf`
+are errors, `NaN` is passed to the model), and need not be in `future`. Several lags:
+`ExogenousLag.(:price, 1:7)`. To lag the target itself use [`Lag`](@ref).
+
+It counts back from the origin exactly as `Lag(k)` does: in training the value in row
+`i` is `x[i-k]`, and a forecast at any step of [`Direct`](@ref) is `x[T+1-k]` (`T` the
+last observed row; `k = 1` is the latest value), so at horizon `h` the covariate lies
+`h + k - 1` steps before the target. For a delay that holds at every horizon up to `m`
+use `ExogenousLag.(col, 1:m)`, as `Lag.(1:m)` does. Step `s` of [`Recursive`](@ref) would
+need `x[T+s-k]`, known only for `s ≤ k`: under `Recursive` the horizon may not exceed
+the smallest `k` of the set, and `forecast`, `backtest` and `tune` throw an
+`ArgumentError` naming the feature before any model is fitted or called. Use
+`Direct(h)` first, which has no such limit; a lag of at least `h`, or `Exogenous` with
+the values known in the future, also works. With `SplitConformal` under `Recursive`
+the error triangle is only as deep as that limit, so a longer horizon needs `Direct`.
+
+A `backtest` of a set whose only covariates are lagged ones is ex-ante: every fold is
+fitted on the rows up to its origin and the held-out covariate values are never read,
+unlike [`Exogenous`](@ref), which scores ex-post forecasts (Hyndman & Athanasopoulos
+2021, §7.6). A set may mix both kinds, `Exogenous(:promo)` and `ExogenousLag(:price, 2)`.
+The covariate is not transformed by the target `transform`; `ExogenousLag(:y, k)` on
+the target column reads the transformed target, as `Lag(k)` does. Lagged predictors are
+the dynamic regression of Hyndman & Athanasopoulos (2021, §10.6).
+
+# Example
+```julia
+using Dates
+# Under Direct any horizon up to 7 works, with no future table.
+Forecaster(model;
+           features=FeatureSet(Lag(1), ExogenousLag(:price, 7)),
+           strategy=Direct(7), freq=Day(1))
+# Under Recursive the horizon may not exceed the smallest lag, here 1.
+Forecaster(model;
+           features=FeatureSet(Lag(1), ExogenousLag.(:price, 1:3)...),
+           strategy=Recursive(), freq=Day(1))
+```
+"""
+struct ExogenousLag <: AbstractFeature
+    col::Symbol
+    k::Int
+    function ExogenousLag(col::Symbol, k::Integer)
+        _nobool(k, "ExogenousLag k", "Use e.g. ExogenousLag(:price, 7).")
+        k ≥ 1 || throw(ArgumentError(
+            "ExogenousLag k must be ≥ 1, got $k in ExogenousLag(:$col, $k), which " *
+            "would use the current row's covariate, unknown when forecasting " *
+            "(leakage). Use k ≥ 1, or Exogenous(:$col) with the value known in the " *
+            "future, passed in future."))
+        new(col, Int(k))
+    end
+end
+
+outputnames(f::ExogenousLag) = [Symbol(f.col, "_lag_", f.k)]
+minhistory(f::ExogenousLag) = f.k
+pastcolumns(f::ExogenousLag) = [f.col]
+anchor(::ExogenousLag) = AtOrigin()
+
+function featurevalues!(out::AbstractVector{Float64}, f::ExogenousLag,
+                        ctx::FeatureContext)
+    out[1] = ctx.past[f.col][length(ctx.y) + 1 - f.k]
+    return nothing
+end
+
+"The most steps a `Recursive` forecast may take with the feature."
+_recursive_limit(::AbstractFeature) = typemax(Int)
+_recursive_limit(f::ExogenousLag) = f.k
 
 function materialize!(out::ColumnAccumulator, f::Exogenous, s::TrainingSeries)
     for c in f.cols

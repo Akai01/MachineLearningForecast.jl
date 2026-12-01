@@ -8,6 +8,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `ExogenousLag(col, k)` (exported): the covariate `col` `k >= 1` steps before the row being
+  forecast, `x_{t-k}` (`k = 1` is the latest value, at the origin), column
+  `<col>_lag_<k>`. For a covariate known only up to the origin (a competitor's price, the weather): it needs no `future`, the data of `fit` and
+  `with_history` must carry the column (complete: `missing` and `Inf` are errors, `NaN`
+  reaches the model), and a `backtest` of such a set is ex-ante. Under `Direct(h)` any
+  horizon works (the value is `x[T+1-k]`, as `Lag(k)` counts from the origin). Under
+  `Recursive` the horizon may not exceed the smallest `k` of the set: `forecast`,
+  `backtest` and `tune` throw an `ArgumentError` naming the feature before any model is
+  fitted or called, and `SplitConformal` calibrates only that many steps deep. Several
+  lags: `ExogenousLag.(:price, 1:7)`.
 - `EWM(alpha; lag=1)` (exported): the exponentially weighted mean of the target, the
   simple-exponential-smoothing level `l_1 = y_1`, `l_j = alpha*y_j + (1-alpha)*l_{j-1}`
   over the whole history ending `lag` steps before the current row (`0 < alpha <= 1`),

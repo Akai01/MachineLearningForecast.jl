@@ -492,6 +492,27 @@ function featurevalues!(out, ::PastKind, ctx)
     return nothing
 end
 
+"""
+`ExogenousLag`'s peeking twin: reads the current row's covariate the way
+`peek` in test_leakage.jl reads the target. In training the view's parent is
+the whole column, so it returns `x[i]`; forecasting, the stored vector is its
+own parent, so it returns `0.0`.
+"""
+struct LeakyLag <: M.AbstractFeature
+    col::Symbol
+    k::Int
+end
+outputnames(::LeakyLag) = [:leaky_lag]
+minhistory(f::LeakyLag) = f.k
+pastcolumns(f::LeakyLag) = [f.col]
+anchor(::LeakyLag) = M.AtOrigin()
+function featurevalues!(out, f::LeakyLag, ctx)
+    p = ctx.past[f.col]
+    q = parent(p)
+    out[1] = length(q) > length(p) ? q[length(p) + 1] : 0.0
+    return nothing
+end
+
 "Reports whether it sees a covariate history: 1.0 if `ctx.past` is `nothing`."
 struct NoPast <: M.TargetFeature end
 outputnames(::NoPast) = [:no_past]

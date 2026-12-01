@@ -605,3 +605,678 @@
         @test !occursin("series nothing", m)
     end
 end
+
+@testset "ExogenousLag" begin
+    M = MachineLearningForecast
+    day(k) = Date(2022, 1, 1) + Day(k - 1)
+    # Dyadic values, so equalities hold exactly.
+    yval(k, level) = level + k / 4 + mod(3k, 7)
+    xval(k, level) = level + 100 + k / 2 - mod(5k, 11)
+    pval(k, level) = level + 50 + k / 4 + mod(7k, 5)
+    function single(n)
+        return (ds=[day(k) for k in 1:n], y=[yval(k, 0.0) for k in 1:n],
+                x=[xval(k, 0.0) for k in 1:n], price=[pval(k, 0.0) for k in 1:n],
+                promo=Float64[mod(k, 3) for k in 1:n])
+    end
+    function panel(lens)
+        ids, ds, y, xs, pr, pm = String[], Date[], Float64[], Float64[], Float64[],
+                                 Float64[]
+        for (j, n) in enumerate(lens), k in 1:n
+            push!(ids, string('a' + j - 1))
+            push!(ds, day(k))
+            push!(y, yval(k, 10.0 * j))
+            push!(xs, xval(k, 10.0 * j))
+            push!(pr, pval(k, 10.0 * j))
+            push!(pm, mod(k + j, 3))
+        end
+        return (unique_id=ids, ds=ds, y=y, x=xs, price=pr, promo=pm)
+    end
+    without(d, c) = NamedTuple{Tuple(filter(!=(c), collect(keys(d))))}(d)
+    spec(model; feats=[Lag(1), ExogenousLag(:x, 3)], strat=Recursive(), id=nothing,
+         kw...) = Forecaster(model; features=FeatureSet(feats...), strategy=strat,
+                             freq=Day(1), id, kw...)
+    echo(col; kw...) = spec(TestModels.EchoColumn(col); kw...)
+    function msg(f)
+        try
+            f()
+        catch err
+            err isa ArgumentError || rethrow()
+            return err.msg
+        end
+        return ""
+    end
+    limit(feat, h, what, fix=h) = "$feat limits Recursive forecasts to " *
+        "$(feat.k) step$(feat.k == 1 ? "" : "s"), but $what was requested. Use " *
+        "Direct($fix), a lag of at least $fix, or Exogenous with the values known in " *
+        "the future, passed in future."
+
+    @testset "the feature object" begin
+        f = ExogenousLag(:price, 7)
+        @test M.outputnames(f) == [:price_lag_7]
+        @test M.outputnames(ExogenousLag(:price, 1)) == [:price_lag_1]
+        @test M.outputnames(ExogenousLag(:y, 3)) == [:y_lag_3]
+        many = ExogenousLag.(:price, 1:3)
+        @test many isa Vector{ExogenousLag}
+        @test [only(M.outputnames(g)) for g in many] ==
+              [:price_lag_1, :price_lag_2, :price_lag_3]
+        @test allunique(vcat(M.outputnames.(many)...))
+        for k in (1, 3, 7)
+            @test M.minhistory(ExogenousLag(:x, k)) == k
+        end
+        @test ExogenousLag(:x, 3) == ExogenousLag(:x, 3)
+        @test hash(ExogenousLag(:x, 3)) == hash(ExogenousLag(:x, 3))
+        @test ExogenousLag(:x, 3) != ExogenousLag(:x, 4)
+        @test ExogenousLag(:x, 3) != ExogenousLag(:z, 3)
+        @test hash(ExogenousLag(:x, 3)) != hash(ExogenousLag(:x, 4))
+        @test ExogenousLag(:x, Int8(3)) == ExogenousLag(:x, 3)
+        @test M.anchor(f) == M.AtOrigin()
+        @test M.inputcolumns(f) == Symbol[]
+        @test M.pastcolumns(f) == [:price]
+        @test f isa M.AbstractFeature
+        @test !(f isa TargetFeature) && !(f isa TimeFeature) && !(f isa ExogenousFeature)
+        @test fieldtype(ExogenousLag, :k) === Int
+        @test fieldtype(ExogenousLag, :col) === Symbol
+        @test repr(f) == "ExogenousLag(:price, 7)"
+        fc = spec(TestModels.MeanModel(); feats=[Lag(1), ExogenousLag(:x, 3)])
+        @test occursin("2 features", repr(fc))
+        @test occursin("ExogenousLag(:x, 3)", repr(fc.features))
+        @test M.past_columns(FeatureSet(Lag(1), ExogenousLag(:price, 1),
+                                        ExogenousLag(:x, 2), ExogenousLag(:price, 3))) ==
+              [:price, :x]
+        @test M.exogenous_columns(FeatureSet(Lag(1), f)) == Symbol[]
+        @test Base.isexported(M, :ExogenousLag)
+    end
+
+    @testset "constructor errors" begin
+        @test_throws ArgumentError ExogenousLag(:x, 0)
+        @test_throws "ExogenousLag k must be ≥ 1, got 0 in ExogenousLag(:x, 0), which " *
+                     "would use the current row's covariate, unknown when forecasting " *
+                     "(leakage). Use k ≥ 1, or Exogenous(:x) with the value known in " *
+                     "the future, passed in future." ExogenousLag(:x, 0)
+        @test_throws "ExogenousLag k must be ≥ 1, got -2 in ExogenousLag(:x, -2)" (
+            ExogenousLag(:x, -2))
+        for bad in (true, false)
+            @test_throws "ExogenousLag k must be a whole number, not the Bool $bad. " *
+                         "Use e.g. ExogenousLag(:price, 7)." ExogenousLag(:x, bad)
+        end
+        for bad in (() -> ExogenousLag(:x, 2.5), () -> ExogenousLag(:x, 3.0),
+                    () -> ExogenousLag("x", 3), () -> ExogenousLag(:x, "3"),
+                    () -> ExogenousLag(:x), () -> ExogenousLag(3, :x))
+            @test_throws MethodError bad()
+        end
+    end
+
+    @testset "exact values" begin
+        y = Float64.([3, 1, 4, 1, 5, 9, 2, 6, 5, 3])
+        t = [day(k) for k in 1:10]
+        x = 100.0 .+ collect(1:10)
+        data = (ds=t, y=y, x=x)
+        col = first(columns(ExogenousLag(:x, 2), y, t, data))
+        @test col.first == :x_lag_2
+        @test all(ismissing, col.second[1:2])
+        @test col.second[3:10] == x[1:8]
+        # Lag applied to the covariate itself.
+        by_hand = first(columns(Lag(2), x, t, (ds=t, y=x))).second
+        @test isequal(col.second, by_hand)
+        for k in (1, 3, 9)
+            c = first(columns(ExogenousLag(:x, k), y, t, data)).second
+            @test c[(k + 1):10] == x[1:(10 - k)] && all(ismissing, c[1:k])
+        end
+
+        @testset "on the target column it is Lag, also under a transform" begin
+            for k in (1, 3)
+                a = first(columns(ExogenousLag(:y, k), y, t, data))
+                b = first(columns(Lag(k), y, t, data))
+                @test a.first == b.first && isequal(a.second, b.second)
+            end
+            d = single(40)
+            for tr in (NoTransform(), Difference(1), LastScale(3), Deseasonalize(4))
+                fa = fit(spec(TestModels.KeepTrain(); feats=[ExogenousLag(:y, 2)],
+                              transform=tr), d)
+                fb = fit(spec(TestModels.KeepTrain(); feats=[Lag(2)], transform=tr), d)
+                Xa, Xb = fa.models[1].fitresult.X, fb.models[1].fitresult.X
+                @test keys(Xa) == keys(Xb) == (:y_lag_2,)
+                @test Xa == Xb
+                @test fa.models[1].fitresult.y == fb.models[1].fitresult.y
+                @test forecast(fit(echo(:y_lag_3; feats=[ExogenousLag(:y, 3)],
+                                       transform=tr), d), 3).y_hat ==
+                      forecast(fit(echo(:y_lag_3; feats=[Lag(3)], transform=tr), d),
+                               3).y_hat
+            end
+            @test_throws "duplicate column name :y_lag_1" FeatureSet(
+                Lag(1), ExogenousLag(:y, 1))
+            @test_throws ArgumentError FeatureSet(Lag(1), ExogenousLag(:y, 1))
+        end
+    end
+
+    @testset "single row equals the materialised column" begin
+        n = 30
+        d = single(n)
+        t, y, x = d.ds, d.y, d.x
+        for k in (1, 3, 7), step0 in (0, 5)
+            f = ExogenousLag(:x, k)
+            col = first(columns(f, y, t, (ds=t, y=y, x=x); step0)).second
+            for i in (k + 1):n
+                row = rowvalues(f, view(y, 1:(i - 1)), t[i], step0 + i - 1, nothing;
+                                past=(x=view(x, 1:(i - 1)),))
+                @test row == [col[i]]
+                # The stored vector at forecast time, Direct's convention.
+                @test rowvalues(f, y[1:(i - 1)], t[i], step0 + i - 1, nothing;
+                                past=(x=x[1:(i - 1)],)) == [x[i - k]]
+            end
+        end
+        # No guard: out of range is a BoundsError, like Lag.
+        @test_throws BoundsError rowvalues(ExogenousLag(:x, 1), y[1:5], t[6], 5, nothing;
+                                           past=(x=x[1:3],))
+        @test_throws BoundsError rowvalues(ExogenousLag(:x, 7), y[1:5], t[6], 5, nothing;
+                                           past=(x=x[1:5],))
+        # The step does not matter.
+        f = ExogenousLag(:x, 2)
+        @test rowvalues(f, y[1:9], t[10], 0, nothing; past=(x=x[1:9],)) ==
+              rowvalues(f, y[1:9], t[10], 99, nothing; past=(x=x[1:9],))
+    end
+
+    @testset "Recursive limit" begin
+        d = single(40)
+        T = 40
+        for model in (echo(:x_lag_3), echo(:x_lag_3; id=:unique_id))
+            data = model.id === nothing ? d : panel((40, 33, 28))
+            f = fit(model, data)
+            out = forecast(f, 3).y_hat
+            if model.id === nothing
+                @test out == [d.x[T - 2], d.x[T - 1], d.x[T]]
+            else
+                ns = (40, 33, 28)
+                @test out == reduce(vcat, [[xval(n - 2, 10.0j), xval(n - 1, 10.0j),
+                                            xval(n, 10.0j)]
+                                           for (j, n) in enumerate(ns)])
+            end
+            f3 = ExogenousLag(:x, 3)
+            @test_throws ArgumentError forecast(f, 4)
+            @test msg(() -> forecast(f, 4)) == limit(f3, 4, "forecast(h=4)")
+            @test msg(() -> forecast(f, 4)) ==
+                  "ExogenousLag(:x, 3) limits Recursive forecasts to 3 steps, but " *
+                  "forecast(h=4) was requested. Use Direct(4), a lag of at least 4, or " *
+                  "Exogenous with the values known in the future, passed in future."
+            @test M._check_horizon(f, 3) === nothing
+            @test M._check_horizon(model, 3) === nothing
+            @test msg(() -> M._check_horizon(f, 9)) == limit(f3, 9, "forecast(h=9)")
+            @test msg(() -> M._check_horizon(model, 4)) ==
+                  limit(f3, 4, "backtest horizon=4")
+            @test_throws "but backtest horizon=4 was requested. Use Direct(4)" (
+                M._check_horizon(model, 4))
+        end
+
+        @testset "no model call before the error" begin
+            for (data, id) in ((d, nothing), (panel((40, 33, 28)), :unique_id))
+                probe = TestModels.ColumnProbe(Ref(Any[]))
+                f = fit(spec(probe; id), data)
+                @test_throws "ExogenousLag(:x, 3) limits Recursive forecasts to 3 steps" (
+                    forecast(f, 4))
+                @test isempty(f.models[1].model.calls[])
+                forecast(f, 3)
+                @test length(f.models[1].model.calls[]) == 3
+            end
+        end
+
+        @testset "horizon 1, the tightest limit" begin
+            f = fit(echo(:x_lag_1; feats=[Lag(1), ExogenousLag(:x, 1)]), d)
+            @test forecast(f, 1).y_hat == [d.x[T]]
+            @test msg(() -> forecast(f, 2)) ==
+                  limit(ExogenousLag(:x, 1), 2, "forecast(h=2)")
+            @test occursin("limits Recursive forecasts to 1 step, but", msg(
+                () -> forecast(f, 2)))
+        end
+
+        @testset "the smallest k names the feature, the first of equals" begin
+            feats = [Lag(1), ExogenousLag(:x, 5), ExogenousLag(:price, 3),
+                     ExogenousLag(:x, 4)]
+            f = fit(echo(:x_lag_5; feats), d)
+            @test forecast(f, 3).y_hat == [d.x[T - 4], d.x[T - 3], d.x[T - 2]]
+            @test msg(() -> forecast(f, 4)) ==
+                  limit(ExogenousLag(:price, 3), 4, "forecast(h=4)")
+            equal = [Lag(1), ExogenousLag(:x, 3), ExogenousLag(:price, 3)]
+            f = fit(echo(:x_lag_3; feats=equal), d)
+            @test msg(() -> forecast(f, 4)) ==
+                  limit(ExogenousLag(:x, 3), 4, "forecast(h=4)")
+        end
+
+        @testset "other features set no limit" begin
+            f = fit(spec(TestModels.MeanModel(); feats=[Lag(1), RollingMean(3),
+                                                        Exogenous(:promo)]), d)
+            @test M._check_horizon(f, 10^6) === nothing
+            @test M.horizon_limit(Recursive(), FeatureSet(Lag(1), Exogenous(:promo))) ==
+                  typemax(Int)
+        end
+
+        @testset "Direct has no such limit" begin
+            for data in (d, panel((40, 33, 28)))
+                id = data === d ? nothing : :unique_id
+                f = fit(echo(:x_lag_3; strat=Direct(5), id), data)
+                out = forecast(f, 5).y_hat
+                if id === nothing
+                    @test out == fill(d.x[T - 2], 5)
+                else
+                    @test out == reduce(vcat, [fill(xval(n - 2, 10.0j), 5)
+                                               for (j, n) in enumerate((40, 33, 28))])
+                end
+                # Direct's own texts stand.
+                @test_throws "strategy=Direct(5) was fit with max_horizon=5 but " *
+                             "forecast(h=6)" forecast(f, 6)
+            end
+            @test M.horizon_limit(Direct(5), FeatureSet(Lag(1), ExogenousLag(:x, 3))) == 5
+            @test M.horizon_limit(Recursive(), FeatureSet(Lag(1), ExogenousLag(:x, 3))) == 3
+            @test M.horizon_limit(Recursive()) == typemax(Int)
+            @test M.horizon_limit(Direct(5)) == 5
+        end
+
+        @testset "backtest fails up front, without a fold prefix" begin
+            for (data, id) in ((single(60), nothing), (panel((60, 50, 45)), :unique_id))
+                fc = spec(TestModels.CountFit(); id)
+                TestModels.FIT_COUNT[] = 0
+                m = msg(() -> backtest(fc, data; horizon=4, initial=30, step=5))
+                @test m == limit(ExogenousLag(:x, 3), 4, "backtest horizon=4")
+                @test !occursin("backtest fold", m)
+                @test TestModels.FIT_COUNT[] == 0
+                r = backtest(fc, data; horizon=3, initial=30, step=5)
+                @test TestModels.FIT_COUNT[] > 0
+                @test length(unique(r.forecasts.fold)) > 1
+            end
+            # Direct is fine with the same horizon.
+            r = backtest(spec(TestModels.CountFit(); strat=Direct(4)), single(60);
+                         horizon=4, initial=30, step=5)
+            @test length(unique(r.forecasts.fold)) > 1
+        end
+
+        @testset "SplitConformal: depth caps the triangle" begin
+            fs = FeatureSet(Lag(1), ExogenousLag(:x, 3))
+            plain = FeatureSet(Lag(1))
+            @test M._depth(Recursive(), fs, 60) == 3
+            @test M._depth(Recursive(), plain, 60) == 52
+            @test M._depth(Recursive(), plain, 60) == M._depth(Recursive(), 60)
+            @test M._depth(Recursive(), fs, 9) == 1
+            @test M._depth(Recursive(), FeatureSet(Lag(1), ExogenousLag(:x, 40)), 30) ==
+                  22
+            @test M._depth(Direct(12), fs, 60) == 12
+            @test M._depth(Direct(12), fs, 15) == 7
+            @test M._depth(Direct(12), fs, 60) == M._depth(Direct(12), 60)
+            fc = spec(TestModels.MeanModel(); intervals=SplitConformal(holdout=30))
+            @test M._features(fc) === fc.features
+            f = fit(fc, single(70))
+            @test M._features(f) === fc.features
+            @test M._features(f) == fs
+            @test M._depth(M._strategy(f), M._features(f), 30) == 3
+            @test M._depth(M._strategy(fc), M._features(fc), 30) == 3
+        end
+
+        @testset "SplitConformal: fit, forecast and the limit message" begin
+            iv = SplitConformal(holdout=30)
+            for strat in (Recursive(), Direct(3))
+                fc = spec(DecisionTreeRegressor(max_depth=3, rng=StableRNG(1));
+                          strat, intervals=iv)
+                f = fit(fc, single(70))
+                E = getfield(f, :calibration)
+                @test size(only(E)) == (30, 3)
+                out = forecast(f, 3; levels=[80])
+                @test all(isfinite, out.y_hat) && all(out.lo_80 .< out.hi_80)
+                m = msg(() -> forecast(f, 4; levels=[80]))
+                if strat isa Recursive
+                    @test m == limit(ExogenousLag(:x, 3), 4, "forecast(h=4)")
+                else
+                    @test startswith(m, "strategy=Direct(3) was fit with max_horizon=3")
+                end
+            end
+            # Direct(3): the head is x at o - 2, whatever the step.
+            n = 70
+            d70 = single(n)
+            E = only(getfield(fit(echo(:x_lag_3; strat=Direct(3),
+                                       intervals=SplitConformal(holdout=30)), d70),
+                              :calibration))
+            for i in 1:30, j in 1:3
+                o = n - 30 + i - 1
+                if o + j ≤ n
+                    @test E[i, j] == d70.y[o + j] - d70.x[o - 2]
+                else
+                    @test isnan(E[i, j])
+                end
+            end
+            # Without a lagged feature, the depth is holdout - 8.
+            fc = spec(TestModels.MeanModel(); feats=[Lag(1)], intervals=iv)
+            @test size(only(getfield(fit(fc, single(70)), :calibration))) == (30, 22)
+            # A panel: one triangle per series, 3 deep.
+            fc = spec(TestModels.MeanModel(); id=:unique_id, intervals=iv)
+            fp = fit(fc, panel((70, 60, 50)))
+            @test [size(E) for E in getfield(fp, :calibration)] == fill((30, 3), 3)
+            @test length(forecast(fp, 3; levels=[80]).y_hat) == 9
+            # backtest with levels fails before any fold.
+            TestModels.FIT_COUNT[] = 0
+            fc = spec(TestModels.CountFit(); intervals=iv)
+            @test msg(() -> backtest(fc, single(100); horizon=4, initial=60, step=5,
+                                     levels=(80,))) ==
+                  limit(ExogenousLag(:x, 3), 4, "backtest horizon=4")
+            @test TestModels.FIT_COUNT[] == 0
+        end
+    end
+
+    @testset "errors" begin
+        d = single(40)
+        nox = without(d, :x)
+        m = msg(() -> fit(spec(TestModels.MeanModel()), nox))
+        @test m == "feature ExogenousLag(:x, 3) reads the history of column :x, which " *
+                   "is not present in the data. Available columns: ds, y, price, " *
+                   "promo. Add column :x to the data (with_history needs it too), or " *
+                   "remove the feature."
+        @test_throws ArgumentError fit(spec(TestModels.MeanModel()), nox)
+        @test !occursin("Exogenous(:x)", m)
+        m = msg(() -> fit(spec(TestModels.MeanModel(); id=:unique_id),
+                          without(panel((30, 20)), :x)))
+        @test startswith(m, "series unique_id=\"a\": feature ExogenousLag(:x, 3) reads ")
+        xm = Union{Missing,Float64}[d.x...]; xm[1] = missing
+        m = msg(() -> fit(spec(TestModels.MeanModel()), merge(nox, (x=xm,))))
+        @test m == "column :x, read by ExogenousLag(:x, 3), has a missing value at " *
+                   "time 2022-01-01. A lagged covariate column must be complete: " *
+                   "impute it first (NaN is allowed)."
+        xs = Any[d.x...]; xs[7] = "a"
+        @test_throws "non-numeric value \"a\" (type String)" fit(
+            spec(TestModels.MeanModel()), merge(nox, (x=xs,)))
+        for bad in (Inf, -Inf)
+            xb = copy(d.x); xb[9] = bad
+            @test_throws "has the infinite value $bad at time 2022-01-09 in the " *
+                         "training data" fit(spec(TestModels.MeanModel()),
+                                             merge(nox, (x=xb,)))
+        end
+        # with_history without the column, with a missing, with Inf.
+        f = fit(spec(TestModels.MeanModel()), d)
+        m = msg(() -> with_history(f, nox))
+        @test startswith(m, "with_history: feature ExogenousLag(:x, 3) reads the " *
+                            "history of column :x, which is not present in the data.")
+        xm = Union{Missing,Float64}[d.x...]; xm[40] = missing
+        @test startswith(msg(() -> with_history(f, merge(nox, (x=xm,)))),
+                         "with_history: column :x, read by ExogenousLag(:x, 3), has a ")
+        xb = copy(d.x); xb[40] = Inf
+        @test_throws "with_history: " with_history(f, merge(nox, (x=xb,)))
+        # A set with no lagged feature needs no such column.
+        g = fit(spec(TestModels.MeanModel(); feats=[Lag(1)]), nox)
+        @test length(forecast(g, 2).y_hat) == 2
+        # The Exogenous text is untouched.
+        m = msg(() -> fit(spec(TestModels.MeanModel(); feats=[Lag(1), Exogenous(:x)]),
+                          nox))
+        @test occursin("features contain Exogenous(:x) but column :x is not present", m)
+    end
+
+    @testset "transforms do not touch the covariate" begin
+        d = single(40)
+        for tr in (Difference(1), Difference(3), LastScale(3), Deseasonalize(4),
+                   TransformChain(LastScale(3), Difference(1)))
+            dz = M.dropped_rows(tr)
+            fc = spec(TestModels.KeepTrain(); feats=[Lag(1), ExogenousLag(:x, 2)],
+                      transform=tr)
+            f = fit(fc, d)
+            X = f.models[1].fitresult.X
+            # z row j is data row dz + j; the first usable row is 3.
+            @test X.x_lag_2 == d.x[(dz + 1):(40 - 2)]
+            @test only(f.series).past[:x] == d.x[(dz + 1):end]
+            @test length(only(f.series).past[:x]) == length(only(f.series).z_history)
+        end
+    end
+
+    @testset "two models end to end: the covariate reaches the model" begin
+        rng = StableRNG(7)
+        n = 200
+        xs = randn(rng, n)
+        # y follows x with a delay of 3; x is only observed.
+        ys = [i > 3 ? 3 * xs[i - 3] + 0.05 * randn(rng) : 0.0 for i in 1:n]
+        data = (ds=[day(k) for k in 1:n], y=ys, x=xs)
+        function pdata(m)
+            ids, ds, y, x = String[], Date[], Float64[], Float64[]
+            for j in 1:m
+                r = StableRNG(100j)
+                xj = randn(r, n)
+                for i in 1:n
+                    push!(ids, string(j)); push!(ds, day(i)); push!(x, xj[i])
+                    push!(y, i > 3 ? 3 * xj[i - 3] + 0.05 * randn(r) : 0.0)
+                end
+            end
+            return (unique_id=ids, ds=ds, y=y, x=x)
+        end
+        pan = pdata(3)
+        take(d::NamedTuple, o) = NamedTuple{keys(d)}(map(c -> c[1:o], d))
+        function takep(d, o)
+            keep = reduce(vcat, [findall(==(id), d.unique_id)[1:o]
+                                 for id in unique(d.unique_id)])
+            return NamedTuple{keys(d)}(map(c -> c[keep], d))
+        end
+        function tail_error(fc, d, o, panel)
+            f = fit(fc, panel ? takep(d, o) : take(d, o))
+            out = forecast(f, 3).y_hat
+            truth = panel ? reduce(vcat, [d.y[findall(==(id), d.unique_id)][(o + 1):(o + 3)]
+                                          for id in unique(d.unique_id)]) :
+                    d.y[(o + 1):(o + 3)]
+            return sum(abs, out .- truth) / length(truth)
+        end
+        learners = (() -> DecisionTreeRegressor(max_depth=6, rng=StableRNG(1)),
+                    () -> EvoTreeRegressor(nrounds=60, eta=0.3))
+        for make in learners, strat in (Recursive(), Direct(3)), panel in (false, true)
+            id = panel ? :unique_id : nothing
+            d = panel ? pan : data
+            # Direct needs every delay up to 3, as Lag.(1:3) would.
+            lagged = strat isa Direct ? ExogenousLag.(:x, 1:3) : [ExogenousLag(:x, 3)]
+            with = spec(make(); feats=[Lag(1), lagged...], strat, id)
+            wout = spec(make(); feats=[Lag(1)], strat, id)
+            ew = sum(tail_error(with, d, o, panel) for o in (130, 150, 170))
+            eo = sum(tail_error(wout, d, o, panel) for o in (130, 150, 170))
+            @test isfinite(ew) && isfinite(eo)
+            @test ew < 0.5 * eo
+        end
+    end
+
+    @testset "a mixed set: known-future and observed covariates" begin
+        feats = [Lag(1), Exogenous(:promo), ExogenousLag(:price, 2)]
+        d = single(40)
+        T = 40
+        fut(ds, pm) = (ds=ds, promo=pm)
+        fpromo = [7.0, 8.0]
+        # future carries promo only, no price.
+        f = fit(echo(:promo; feats), d)
+        @test forecast(f, 2; future=fut([day(41), day(42)], fpromo)).y_hat == fpromo
+        f = fit(echo(:price_lag_2; feats), d)
+        @test forecast(f, 2; future=fut([day(41), day(42)], fpromo)).y_hat ==
+              [d.price[T - 1], d.price[T]]
+        @test msg(() -> forecast(f, 3; future=fut(day.(41:43), [1.0, 2.0, 3.0]))) ==
+              limit(ExogenousLag(:price, 2), 3, "forecast(h=3)")
+        # future carries the known-future column only.
+        @test_throws ArgumentError forecast(f, 2)
+        @test_throws "promo" forecast(f, 2; future=(ds=[day(41), day(42)],
+                                                     price=[1.0, 2.0]))
+        # A ragged panel.
+        dp = panel((40, 33, 28))
+        ns = (40, 33, 28)
+        futp = (unique_id=repeat(["a", "b", "c"], inner=2),
+                ds=reduce(vcat, [[day(n + 1), day(n + 2)] for n in ns]),
+                promo=Float64[1, 2, 3, 4, 5, 6])
+        fp = fit(echo(:promo; feats, id=:unique_id), dp)
+        @test forecast(fp, 2; future=futp).y_hat == futp.promo
+        fp = fit(echo(:price_lag_2; feats, id=:unique_id), dp)
+        @test forecast(fp, 2; future=futp).y_hat ==
+              reduce(vcat, [[pval(n - 1, 10.0j), pval(n, 10.0j)]
+                            for (j, n) in enumerate(ns)])
+        for strat in (Recursive(), Direct(2))
+            fm = fit(echo(:price_lag_2; feats, strat, id=:unique_id), dp)
+            @test forecast(fm, 2; future=futp).ds == futp.ds
+        end
+
+        @testset "SplitConformal: the triangle equals the hand oracle" begin
+            c = 15
+            iv = SplitConformal(holdout=c)
+            n = 60
+            d60 = single(n)
+            # EchoColumn makes the head exact: E = y - feature.
+            for (col, val) in ((:promo, (o, j) -> d60.promo[o + j]),
+                               (:price_lag_2, (o, j) -> d60.price[o + j - 2]))
+                fc = echo(col; feats, intervals=iv)
+                f = fit(fc, d60)
+                E = only(getfield(f, :calibration))
+                @test size(E) == (c, 2)
+                for i in 1:c, j in 1:2
+                    o = n - c + i - 1
+                    if o + j ≤ n
+                        @test E[i, j] == d60.y[o + j] - val(o, j)
+                    else
+                        @test isnan(E[i, j])
+                    end
+                end
+                # The same numbers through forecast on the prefix.
+                for i in (1, 7, c - 1)
+                    o = n - c + i - 1
+                    pre = (ds=d60.ds[1:o], y=d60.y[1:o], x=d60.x[1:o],
+                           price=d60.price[1:o], promo=d60.promo[1:o])
+                    g = fit(echo(col; feats), pre)
+                    pred = forecast(g, 2; future=fut(day.((o + 1):(o + 2)),
+                                                     d60.promo[(o + 1):(o + 2)])).y_hat
+                    @test E[i, 1] == d60.y[o + 1] - pred[1]
+                    i < c && @test E[i, 2] == d60.y[o + 2] - pred[2]
+                end
+            end
+            # A panel: one triangle per series.
+            dpn = panel((60, 50, 45))
+            f = fit(echo(:price_lag_2; feats, id=:unique_id, intervals=iv), dpn)
+            Es = getfield(f, :calibration)
+            @test [size(E) for E in Es] == fill((c, 2), 3)
+            for (j, nj) in enumerate((60, 50, 45)), i in 1:c
+                o = nj - c + i - 1
+                @test Es[j][i, 1] == yval(o + 1, 10.0j) - pval(o - 1, 10.0j)
+            end
+            @test length(forecast(f, 2; future=(unique_id=repeat(["a", "b", "c"],
+                inner=2), ds=reduce(vcat, [[day(m + 1), day(m + 2)] for m in (60, 50, 45)]),
+                promo=ones(6)), levels=[80]).y_hat) == 6
+        end
+
+        @testset "backtest: promo is held out, price is not" begin
+            n = 60
+            d60 = single(n)
+            dp = panel((60, 50, 45))
+            function bt(model, data, id)
+                backtest(spec(model; feats, id), data; horizon=2, initial=30, step=5,
+                         metrics=(mae,))
+            end
+            tree() = DecisionTreeRegressor(max_depth=3, rng=StableRNG(1))
+            for (data, id) in ((d60, nothing), (dp, :unique_id))
+                base = bt(tree(), data, id)
+                folds = unique(base.forecasts.fold)
+                @test length(folds) > 2
+                times = data.ds
+                origin(k) = day(30 + 5 * (k - 1))
+                for k in folds
+                    after = findall(>(origin(k)), times)
+                    # The price after the origin is never read.
+                    p2 = copy(data.price)
+                    p2[after] .= 1e6 .* (-1.0) .^ (1:length(after))
+                    alt = bt(tree(), merge(data, (price=p2,)), id)
+                    kept = base.forecasts.fold .<= k
+                    @test alt.forecasts.y_hat[kept] == base.forecasts.y_hat[kept]
+                    # The promo after the origin is held out and used.
+                    m2 = copy(data.promo)
+                    m2[after] .= 1e6 .* (-1.0) .^ (1:length(after))
+                    alt = bt(TestModels.EchoColumn(:promo), merge(data, (promo=m2,)), id)
+                    row = base.forecasts.fold .== k
+                    @test all(abs.(alt.forecasts.y_hat[row]) .> 1e5)
+                    exact = bt(TestModels.EchoColumn(:price_lag_2),
+                               merge(data, (price=p2,)), id)
+                    ref = bt(TestModels.EchoColumn(:price_lag_2), data, id)
+                    @test exact.forecasts.y_hat[kept] == ref.forecasts.y_hat[kept]
+                end
+            end
+        end
+    end
+
+    @testset "a NaN covariate reaches the model, missing and Inf are refused" begin
+        d = single(40)
+        xn = copy(d.x); xn[10] = NaN; xn[40] = NaN
+        dn = merge(d, (x=xn,))
+        f1 = ExogenousLag(:x, 1)
+        y, t = d.y, d.ds
+        col = first(columns(f1, y, t, (ds=t, y=y, x=xn))).second
+        @test isnan(col[11]) && count(isnan, skipmissing(col)) == 1
+        for i in 2:40
+            row = rowvalues(f1, view(y, 1:(i - 1)), t[i], i - 1, nothing;
+                            past=(x=view(xn, 1:(i - 1)),))
+            @test isequal(row, [col[i]])
+        end
+        fc = echo(:x_lag_1; feats=[Lag(1), f1])
+        out = forecast(fit(fc, dn), 1).y_hat
+        @test length(out) == 1 && isnan(only(out))
+        # A tree runs through the NaN.
+        ft = fit(spec(DecisionTreeRegressor(max_depth=3, rng=StableRNG(1));
+                      feats=[Lag(1), f1]), dn)
+        @test length(forecast(ft, 1).y_hat) == 1
+        # EvoTrees trains clean and meets the NaN at forecast.
+        fe = fit(spec(EvoTreeRegressor(nrounds=5); feats=[Lag(1), f1]), d)
+        @test length(forecast(with_history(fe, dn), 1).y_hat) == 1
+        # Under Direct, k = 3: one row is read at every step.
+        xn3 = copy(d.x); xn3[38] = NaN
+        out = forecast(fit(echo(:x_lag_3; strat=Direct(3)), merge(d, (x=xn3,))), 3).y_hat
+        @test all(isnan, out)
+        # missing and Inf stay errors.
+        xm = Union{Missing,Float64}[d.x...]; xm[20] = missing
+        @test_throws "has a missing value at time 2022-01-20" fit(
+            spec(TestModels.MeanModel()), merge(d, (x=xm,)))
+        xi = copy(d.x); xi[20] = Inf
+        @test_throws "has the infinite value Inf at time 2022-01-20" fit(
+            spec(TestModels.MeanModel()), merge(d, (x=xi,)))
+    end
+
+    @testset "history shorter than k" begin
+        k = 5
+        feats = [Lag(1), ExogenousLag(:x, k)]
+        mk(; kw...) = spec(TestModels.MeanModel(); feats, kw...)
+        for n in 1:k
+            m = msg(() -> fit(mk(), single(n)))
+            @test m == "not enough data: the feature set needs 5 history rows before " *
+                       "the first usable training row, but the data has only $n " *
+                       "rows. Provide at least 6 rows or reduce " *
+                       "lags/windows."
+        end
+        f = fit(mk(), single(k + 1))
+        @test forecast(f, 2).y_hat |> length == 2
+        # with_history: the new history is too short.
+        full = fit(mk(), single(40))
+        m = msg(() -> with_history(full, single(k)))
+        @test startswith(m, "with_history: not enough data: the feature set needs 5 " *
+                            "history rows before the first usable training row, but " *
+                            "the data has only 5 rows.")
+        @test with_history(full, single(k + 1)) isa M.FittedForecaster
+        # k = 1 at the minimal history.
+        f1 = fit(spec(TestModels.MeanModel(); feats=[ExogenousLag(:x, 1)]), single(2))
+        @test length(forecast(f1, 1).y_hat) == 1
+        f1 = fit(echo(:x_lag_1; feats=[ExogenousLag(:x, 1)]), single(2))
+        @test forecast(f1, 1).y_hat == [single(2).x[2]]
+        # A panel with one short series skips it with a warning.
+        dp = panel((40, 3))
+        f = @test_logs (:warn, r"skipping 1 series with fewer than 6 rows, which is " *
+                               r"the minimum the feature set needs: unique_id=\"b\" " *
+                               r"\(3 rows\)") fit(mk(; id=:unique_id), dp)
+        @test [s.id for s in f.series] == ["a"]
+        fp = fit(mk(; id=:unique_id), panel((40, 30)))
+        g = @test_logs (:warn, r"skipping 1 series") with_history(
+            fp, panel((40, 4)))
+        @test [s.id for s in g.series] == ["a"]
+    end
+
+    @testset "tune reports the limit, Direct wins" begin
+        d = single(120)
+        base = spec(DecisionTreeRegressor(max_depth=3, rng=StableRNG(1)))
+        r = tune(base, d; grid=(strategy=[Recursive(), Direct(5)],), horizon=5,
+                 initial=80, step=10, metric=mae)
+        @test length(r.table.error) == 2
+        @test r.table.error[1] == "ArgumentError: " *
+              limit(ExogenousLag(:x, 3), 5, "backtest horizon=5")
+        @test ismissing(r.table.error[2])
+        @test ismissing(r.table.mean_score[1]) && isfinite(r.table.mean_score[2])
+        @test r.best.strategy == Direct(5)
+        @test !occursin("backtest fold", r.table.error[1])
+        # A horizon within k: both candidates are fine.
+        r = tune(base, d; grid=(strategy=[Recursive(), Direct(3)],), horizon=3,
+                 initial=80, step=10, metric=mae)
+        @test all(ismissing, r.table.error)
+    end
+end

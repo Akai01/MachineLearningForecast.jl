@@ -922,19 +922,33 @@ _output_table(spec::Forecaster{M,S,Nothing}, states, grids, preds) where {M,S} =
     NamedTuple{(spec.time, :y_hat)}((only(grids), only(preds)))
 
 function _check_horizon(f::FittedForecaster, h::Integer)
-    lim = horizon_limit(f.spec.strategy)
-    h ≤ lim || throw(ArgumentError(
-        "strategy=Direct($lim) was fit with max_horizon=$lim but forecast(h=$h) was " *
-        "requested. Refit with Direct($h) or use Recursive()."))
+    s, fs = f.spec.strategy, f.spec.features
+    h ≤ horizon_limit(s, fs) || throw(ArgumentError(_fitted_limit_text(s, fs, h)))
     return nothing
 end
 
 function _check_horizon(fc::Forecaster, h::Integer)
-    lim = horizon_limit(fc.strategy)
-    h ≤ lim || throw(ArgumentError(
-        "backtest horizon=$h exceeds the Direct strategy's max_horizon=$lim. " *
-        "Use Direct($h) or reduce horizon."))
+    s, fs = fc.strategy, fc.features
+    h ≤ horizon_limit(s, fs) || throw(ArgumentError(_spec_limit_text(s, fs, h)))
     return nothing
+end
+
+_fitted_limit_text(s::Direct, fs, h) =
+    "strategy=Direct($(s.max_horizon)) was fit with max_horizon=$(s.max_horizon) but " *
+    "forecast(h=$h) was requested. Refit with Direct($h) or use Recursive()."
+_fitted_limit_text(::Recursive, fs, h) = _recursive_limit_text(fs, h, "forecast(h=$h)")
+
+_spec_limit_text(s::Direct, fs, h) =
+    "backtest horizon=$h exceeds the Direct strategy's max_horizon=$(s.max_horizon). " *
+    "Use Direct($h) or reduce horizon."
+_spec_limit_text(::Recursive, fs, h) = _recursive_limit_text(fs, h, "backtest horizon=$h")
+
+function _recursive_limit_text(fs::FeatureSet, h, what)
+    f = argmin(_recursive_limit, fs.features)
+    k = _recursive_limit(f)
+    return "$f limits Recursive forecasts to $k step$(k == 1 ? "" : "s"), but $what " *
+           "was requested. Use Direct($h), a lag of at least $h, or Exogenous with " *
+           "the values known in the future, passed in future."
 end
 
 # A step loop's state; it holds no model type.

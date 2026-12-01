@@ -120,6 +120,7 @@ above, covering the 28 steps after the new end.
 | `Calendar(parts...)` | time | `:year`, `:quarter`, `:month`, `:weekofyear`, `:dayofweek`, `:dayofmonth`, `:dayofyear`, `:hour`, `:minute` |
 | `Fourier(period, K)` | time | `sin`/`cos` harmonics on a step index continuing seamlessly into the future; on a panel, the same date has the same values in every series |
 | `Exogenous(cols...)` | exogenous | future-known covariates, supplied via `future` at forecast time |
+| `ExogenousLag(col, k)` | exogenous | a covariate observed only up to the origin, `k` steps back like `Lag`; no `future` needed, backtests are ex-ante; under `Recursive` the horizon may not exceed the smallest `k` (use `Direct`), e.g. `ExogenousLag.(:price, 1:7)` |
 | `CustomFeature(name, f, minhistory)` | target | `f(history)`: any function of the target history strictly before the current row |
 
 **No-leakage guarantee**: every target-history feature uses only information
@@ -483,7 +484,7 @@ Reindex your data or resample before fitting.
        horizon=28, initial=730)
   ```
 
-  The other 61 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
+  The other 62 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
   are plain functions of two vectors, whereas MLJ's are measure objects; they
   are not interchangeable, which is exactly why the choice must be explicit.
 - **Multiple dispatch over configuration flags**: strategies, features, and

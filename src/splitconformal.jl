@@ -215,6 +215,7 @@ function _max_level_text(K::Integer)
 end
 
 _depth(strategy, c::Integer) = min(horizon_limit(strategy), c - 8)
+_depth(strategy, features, c::Integer) = min(horizon_limit(strategy, features), c - 8)
 
 _level_text(L::Float64) = isinteger(L) ? string(Int(L)) : string(L)
 
@@ -518,7 +519,7 @@ function _calibrate(iv::SplitConformal, fc::Forecaster, groups;
                     chunk::Integer=max(1, _CALIBRATION_STATES ÷ length(groups)))
     c = iv.holdout
     head, usable, step0s, exog = _fit_head(iv, fc, groups)
-    depth = _depth(fc.strategy, c)
+    depth = _depth(fc.strategy, fc.features, c)
     E = [fill(NaN, c, depth) for _ in usable]
     for lo in 1:chunk:c
         is = lo:min(lo + chunk - 1, c)
@@ -546,7 +547,7 @@ end
 function _sample_matrices(iv::SplitConformal, f::FittedForecaster, preds)
     E = getfield(f, :calibration)
     hmax = max(1, maximum(length, preds))
-    depth = _depth(f.spec.strategy, iv.holdout)
+    depth = _depth(f.spec.strategy, f.spec.features, iv.holdout)
     hmax > depth && throw(ArgumentError(
         _support_message(iv.holdout, hmax, depth, nothing, "forecast horizon")))
     K = iv.holdout - hmax + 1
@@ -556,6 +557,8 @@ end
 
 _strategy(f::FittedForecaster) = f.spec.strategy
 _strategy(fc::Forecaster) = fc.strategy
+_features(f::FittedForecaster) = f.spec.features
+_features(fc::Forecaster) = fc.features
 
 # A new history leaves the errors on the old rows.
 _check_history(iv::SplitConformal, f) = throw(ArgumentError(
@@ -566,7 +569,8 @@ _check_history(iv::SplitConformal, f) = throw(ArgumentError(
 # Direct's own horizon check goes first, so its text stands.
 function _check_support(iv::SplitConformal, f, lv, h, who)
     _check_horizon(f, h)
-    msg = _support_message(iv.holdout, h, _depth(_strategy(f), iv.holdout), lv, who)
+    depth = _depth(_strategy(f), _features(f), iv.holdout)
+    msg = _support_message(iv.holdout, h, depth, lv, who)
     msg === nothing || throw(ArgumentError(msg))
     return nothing
 end
