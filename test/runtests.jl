@@ -15,6 +15,11 @@ using .TestModels
 using .FeatureHelpers
 
 @testset "MachineLearningForecast" begin
+    @testset "Aqua quality checks" begin
+        Aqua.test_all(MachineLearningForecast; ambiguities=false)
+        Aqua.test_ambiguities(MachineLearningForecast)
+    end
+
     include("test_features.jl")
     include("test_past.jl")
     include("test_strategies.jl")
@@ -33,9 +38,4 @@ using .FeatureHelpers
     include("test_with_history.jl")
     include("test_weights.jl")
     include("test_max_rows.jl")
-
-    @testset "Aqua quality checks" begin
-        Aqua.test_all(MachineLearningForecast; ambiguities=false)
-        Aqua.test_ambiguities(MachineLearningForecast)
-    end
 end
