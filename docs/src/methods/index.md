@@ -10,6 +10,10 @@ adds a symbol. Our own choices, where the literature has no single rule, are mar
 choice" once, at the formula. For the letters we follow Hyndman and Athanasopoulos (2021)
 where they have one; the sources are listed under [References](../references.md).
 
+The pages of the section so far:
+
+- [Features](features.md): what the model sees at a row, for each feature.
+
 ## Notation
 
 | Symbol | Meaning | In the code |
@@ -23,7 +27,7 @@ where they have one; the sources are listed under [References](../references.md)
 | ``w``, ``\ell`` | the window length and the `lag` of a rolling feature | `.window`, `.lag` |
 | ``q``, ``\alpha``, ``v_j`` | a quantile level; the smoothing of `EWM`; the `EWM` level at position ``j`` | `RollingQuantile.q`, `EWM.alpha` |
 | ``m``, ``P`` | the season length in steps; the number of `Fourier` harmonics (Hyndman and Athanasopoulos write ``K``, which is taken here by the conformal errors) | `period`, `order` |
-| ``n`` | the step index of a row, used only by `Fourier`: 0 at the first transformed training timestamp, in a panel at that of the earliest usable series | `ctx.step` |
+| ``n`` | the step index of a row, used only by `Fourier`: 0 at the first transformed training timestamp, in a panel at that of the earliest usable series; `with_history` keeps this origin, so a new history need not start at 0 | `ctx.step` |
 | ``c``, ``K`` | the `holdout` of `SplitConformal`; ``K = c - h + 1`` error paths for a call of horizon ``h``, the same ``K`` at every step ``1, \dots, h`` | `SplitConformal.holdout` |
 | ``L`` | the interval level, a percentage in ``(1, 100)`` | `levels` |
 | ``B``, ``\rho``, ``\lambda``, ``w_h`` | the number of draws; the calibration share; the recency rate; the mixture weight of a Conformal Seasonal Pool | `PoolIntervals` fields |

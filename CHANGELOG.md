@@ -268,6 +268,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   before happened silently. The warning names the fixes: give each short series at least
   `max_horizon` training rows, drop it from the data, use `Recursive()`, or use a
   `Direct(n)` with `n` at most the fewest training rows among them.
+- Documentation: the mathematics of the features (`methods/features.md`), with checks the
+  docs build runs.
 
 ### Changed
 
