@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `RollingMedian(window; lag=1)` and `RollingQuantile(window, q; lag=1)` (both exported):
+  the median and the `q`-quantile (`0 <= q <= 1`, Hyndman and Fan type 7, as
+  `Statistics.quantile`) of the `window` target values ending `lag` steps before the
+  current row, columns `y_rollmedian_<w>_lag_<l>` and `y_rollquantile_<w>_<q>_lag_<l>`.
+  One column per object: `RollingQuantile.(28, [0.1, 0.9])` gives several. A `NaN`
+  in the window gives `NaN`, as for the other rolling statistics.
 - Observation weights. `Forecaster` takes `weights=`, a `WeightSpec` (all exported):
   `EqualWeights()` (the default: no weights are passed, results unchanged),
   `Recency(halflife)` (weight `2^(-age/halflife)`, the age counted in steps of `freq` from

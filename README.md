@@ -113,6 +113,8 @@ above, covering the 28 steps after the new end.
 | `RollingMean(w; lag=1)` | target | mean of the `w` values ending `lag` steps back |
 | `RollingStd(w; lag=1)` | target | std of the same window |
 | `RollingMin(w; lag=1)` / `RollingMax(w; lag=1)` | target | min / max of the same window |
+| `RollingMedian(w; lag=1)` | target | median of the same window |
+| `RollingQuantile(w, q; lag=1)` | target | `q`-quantile of the same window (type 7), e.g. `RollingQuantile.(28, [0.1, 0.9])` |
 | `Diff(k; lag=1)` | target | `y_{t-lag} - y_{t-lag-k}` |
 | `Calendar(parts...)` | time | `:year`, `:quarter`, `:month`, `:weekofyear`, `:dayofweek`, `:dayofmonth`, `:dayofyear`, `:hour`, `:minute` |
 | `Fourier(period, K)` | time | `sin`/`cos` harmonics on a step index continuing seamlessly into the future; on a panel, the same date has the same values in every series |
@@ -480,7 +482,7 @@ Reindex your data or resample before fitting.
        horizon=28, initial=730)
   ```
 
-  The other 58 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
+  The other 60 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
   are plain functions of two vectors, whereas MLJ's are measure objects; they
   are not interchangeable, which is exactly why the choice must be explicit.
 - **Multiple dispatch over configuration flags**: strategies, features, and

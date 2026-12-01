@@ -3,7 +3,7 @@ using Logging
 using MachineLearningForecast
 using Dates
 using Tables
-using Statistics: mean, std, quantile
+using Statistics: mean, std, quantile, median
 using Random: Random, shuffle
 using StableRNGs: StableRNG
 using EvoTrees: EvoTreeRegressor, EvoTreeGaussian

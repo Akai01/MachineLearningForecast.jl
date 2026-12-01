@@ -21,6 +21,8 @@ RollingMean
 RollingStd
 RollingMin
 RollingMax
+RollingMedian
+RollingQuantile
 Diff
 Calendar
 Fourier

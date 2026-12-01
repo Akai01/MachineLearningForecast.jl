@@ -303,6 +303,8 @@ end
                  RollingMean(3), RollingMean(4; lag=2), RollingStd(2),
                  RollingStd(5; lag=3), RollingMin(3), RollingMin(2; lag=4),
                  RollingMax(4), RollingMax(3; lag=2),
+                 RollingMedian(3), RollingMedian(4; lag=2), RollingQuantile(5, 0.3),
+                 RollingQuantile(3, 0.9; lag=3),
                  Diff(1), Diff(2; lag=3), Diff(5), Diff(1; lag=4),
                  Calendar(:year, :quarter, :month, :weekofyear, :dayofweek,
                           :dayofmonth, :dayofyear, :hour, :minute),
@@ -341,6 +343,183 @@ end
         col = materialize(Diff(3; lag=2)).y_diff_3_lag_2
         @test all(ismissing, col[1:5])
         @test col[6] == y[4] - y[1]
+    end
+
+    @testset "RollingMedian and RollingQuantile" begin
+        M = MachineLearningForecast
+        onames(f) = M.outputnames(f)
+        @testset "names, minhistory, equality" begin
+            @test onames(RollingMedian(3)) == [:y_rollmedian_3_lag_1]
+            @test onames(RollingMedian(5; lag=2)) == [:y_rollmedian_5_lag_2]
+            @test onames(RollingQuantile(4, 0.9)) == [:y_rollquantile_4_0_9_lag_1]
+            @test onames(RollingQuantile(4, 0.05)) == [:y_rollquantile_4_0_05_lag_1]
+            @test onames(RollingQuantile(4, 0)) == [:y_rollquantile_4_0_0_lag_1]
+            @test onames(RollingQuantile(4, 1; lag=3)) == [:y_rollquantile_4_1_0_lag_3]
+            @test onames(RollingQuantile(4, -0.0)) == [:y_rollquantile_4_0_0_lag_1]
+            @test M.minhistory(RollingMedian(7)) == 7
+            @test M.minhistory(RollingMedian(7; lag=3)) == 9
+            @test M.minhistory(RollingQuantile(5, 0.5; lag=2)) == 6
+            @test RollingMedian(3) == RollingMedian(3)
+            @test RollingMedian(3) != RollingMedian(3; lag=2)
+            @test RollingMedian(3) != RollingMean(3)
+            @test RollingQuantile(3, 0.5) == RollingQuantile(3, 0.5)
+            @test RollingQuantile(3, 0.5) != RollingQuantile(3, 0.6)
+            @test RollingQuantile(3, 0.5) != RollingQuantile(4, 0.5)
+            @test RollingQuantile(3, 0.5) != RollingQuantile(3, 0.5; lag=2)
+            @test RollingQuantile(3, -0.0) == RollingQuantile(3, 0.0)
+            @test hash(RollingQuantile(3, -0.0)) == hash(RollingQuantile(3, 0.0))
+            @test hash(RollingQuantile(3, 0.5)) == hash(RollingQuantile(3, 0.5))
+            @test RollingMedian(3) isa M.RollingFeature
+            @test RollingQuantile(3, 0.5).q === 0.5
+            @test RollingQuantile(3, 1).q === 1.0
+            @test RollingQuantile(3, 1 // 2).q === 0.5
+            @test RollingQuantile(3, 0).q === 0.0
+            for f in (RollingMedian(3), RollingQuantile(3, 0.5))
+                @test f isa TargetFeature
+                @test M.anchor(f) isa M.AtOrigin
+            end
+            fs = FeatureSet(RollingQuantile(4, 0.1), RollingQuantile(4, 0.9))
+            @test M.outputnames(fs) == [:y_rollquantile_4_0_1_lag_1,
+                                        :y_rollquantile_4_0_9_lag_1]
+            @test onames.(RollingQuantile.(28, [0.1, 0.9])) ==
+                  [[:y_rollquantile_28_0_1_lag_1], [:y_rollquantile_28_0_9_lag_1]]
+        end
+
+        @testset "exact values (hand-computed)" begin
+            col = materialize(RollingMedian(3)).y_rollmedian_3_lag_1
+            @test all(ismissing, col[1:3])
+            @test col[4] == 3        # median(3, 1, 4)
+            @test col[5] == 1        # median(1, 4, 1)
+            @test col[6] == 4        # median(4, 1, 5)
+            @test col[10] == 5       # median(2, 6, 5) of y[7:9]
+            @test materialize(RollingMedian(1)).y_rollmedian_1_lag_1[6] == y[5]
+            # An even window averages the two middle values.
+            @test materialize(RollingMedian(4)).y_rollmedian_4_lag_1[6] == 2.5
+            @test materialize(RollingMedian(3; lag=2)).y_rollmedian_3_lag_2[6] ==
+                  median(y[2:4])
+            qrow(f, r) = only(last.(columns(f, y, t, df)))[r]
+            @test qrow(RollingQuantile(4, 0.25), 6) ≈ 1.0   # of [1, 4, 1, 5]
+            @test qrow(RollingQuantile(4, 0.9), 6) ≈ 4.7
+            @test qrow(RollingQuantile(4, 0.5), 6) ≈ 2.5
+            @test qrow(RollingQuantile(1, 0.3), 6) == y[5]
+            @test qrow(RollingQuantile(3, 0.5; lag=2), 6) ≈ median(y[2:4])
+            for r in 6:10
+                @test qrow(RollingQuantile(4, 0), r) ==
+                      only(last.(columns(RollingMin(4), y, t, df)))[r]
+                @test qrow(RollingQuantile(4, 1), r) ==
+                      only(last.(columns(RollingMax(4), y, t, df)))[r]
+                @test isapprox(qrow(RollingQuantile(4, 0.5), r),
+                               only(last.(columns(RollingMedian(4), y, t, df)))[r];
+                               rtol=1e-14)
+            end
+            # Oracle: Statistics.quantile on random windows.
+            rng = StableRNG(71)
+            yr = 5 .* randn(rng, 60)
+            tr = collect(Date(2021, 1, 1):Day(1):Date(2021, 3, 1))
+            for (w, q, lag) in ((5, 0.3, 1), (7, 0.9, 2), (6, 0.05, 3), (9, 0.5, 1),
+                                (2, 0.75, 1))
+                f = RollingQuantile(w, q; lag)
+                c = only(last.(columns(f, yr, tr, (ds=tr, y=yr))))
+                @test all(isapprox(c[i], quantile(yr[(i - lag - w + 1):(i - lag)], q);
+                                   rtol=1e-12) for i in (w + lag):60)
+                @test all(ismissing, c[1:(w + lag - 1)])
+            end
+        end
+
+        @testset "constructor errors" begin
+            @test_throws ArgumentError RollingMedian(0)
+            @test_throws "RollingMedian window must be ≥ 1, got 0. Use e.g. " *
+                         "RollingMedian(7)." RollingMedian(0)
+            @test_throws "RollingMedian lag must be ≥ 1, got 0, which would include " *
+                         "the current or a future target (leakage). Use lag=1, the " *
+                         "default." RollingMedian(3; lag=0)
+            @test_throws "RollingQuantile window must be ≥ 1, got 0. Use e.g. " *
+                         "RollingQuantile(28, 0.9)." RollingQuantile(0, 0.5)
+            @test_throws "RollingQuantile lag must be ≥ 1, got 0, which would include " *
+                         "the current or a future target (leakage). Use lag=1, the " *
+                         "default." RollingQuantile(3, 0.5; lag=0)
+            for bad in (true, false)
+                @test_throws "RollingMedian window must be a whole number, not the " *
+                             "Bool $bad. Use e.g. RollingMedian(7)." RollingMedian(bad)
+                @test_throws "RollingMedian lag must be a whole number, not the Bool " *
+                             "$bad. Use lag=1, the default." RollingMedian(3; lag=bad)
+                @test_throws "RollingQuantile window must be a whole number, not the " *
+                             "Bool $bad. Use e.g. RollingQuantile(28, 0.9)." (
+                    RollingQuantile(bad, 0.5))
+                @test_throws "RollingQuantile lag must be a whole number, not the " *
+                             "Bool $bad. Use lag=1, the default." (
+                    RollingQuantile(3, 0.5; lag=bad))
+                @test_throws "RollingQuantile q must be a number, not the Bool $bad. " *
+                             "Use e.g. RollingQuantile(28, 0.9)." RollingQuantile(3, bad)
+            end
+            for bad in (-0.1, 1.5, NaN, Inf, -Inf)
+                @test_throws ArgumentError RollingQuantile(3, bad)
+                @test_throws "RollingQuantile q must be in [0, 1], got $bad. Use e.g. " *
+                             "RollingQuantile(28, 0.9)." RollingQuantile(3, bad)
+            end
+            for bad in (() -> RollingMedian(2.5), () -> RollingQuantile(2.5, 0.5),
+                        () -> RollingQuantile(3, "0.5"))
+                @test_throws MethodError bad()
+            end
+            # A typed keyword gives a TypeError, as in the family.
+            @test_throws TypeError RollingMean(3; lag=1.5)
+            @test_throws TypeError RollingMedian(3; lag=1.5)
+            @test_throws TypeError RollingQuantile(3, 0.5; lag=1.5)
+        end
+
+        @testset "a NaN in the window propagates" begin
+            yn = [1.0, 2.0, NaN, 4.0, 5.0, 6.0, 7.0, 8.0]
+            for f in (RollingMedian(3), RollingQuantile(3, 0.5), RollingQuantile(3, 0.9),
+                      RollingMean(3), RollingStd(3), RollingMin(3), RollingMax(3))
+                # The window of row i ends at i - 1.
+                @test isnan(only(rowvalues(f, yn[1:4], Date(2021, 3, 5))))
+                @test isnan(only(rowvalues(f, yn[1:3], Date(2021, 3, 4))))
+                @test isnan(only(rowvalues(f, yn[1:5], Date(2021, 3, 6))))
+                @test isfinite(only(rowvalues(f, yn[1:6], Date(2021, 3, 7))))
+                @test isfinite(only(rowvalues(f, yn[1:7], Date(2021, 3, 8))))
+            end
+            # Inf is not guarded: the median ignores a lone Inf.
+            @test only(rowvalues(RollingMedian(3), [1.0, 2.0, Inf],
+                                 Date(2021, 3, 4))) == 2.0
+        end
+
+        @testset "two models, single and panel, both strategies" begin
+            n = 60
+            ds = collect(Date(2022, 1, 1):Day(1):(Date(2022, 1, 1) + Day(n - 1)))
+            yv = 20 .+ 3 .* sin.(2π .* (1:n) ./ 7) .+ randn(StableRNG(72), n)
+            single = (ds=ds, y=yv)
+            ids = repeat(["a", "b"]; inner=n)
+            panel = (id=ids, ds=repeat(ds, 2),
+                     y=[yv; 50 .+ 2 .* sin.(2π .* (1:n) ./ 7) .+ randn(StableRNG(73), n)])
+            fs = FeatureSet(Lag(1), RollingMedian(5), RollingQuantile(7, 0.9; lag=2))
+            makers = (() -> EvoTreeRegressor(nrounds=5),
+                      () -> DecisionTreeRegressor(max_depth=3, rng=StableRNG(1)))
+            @testset "$(nameof(typeof(make()))), $strat, panel=$ispanel" for make in
+                    makers, strat in (Recursive(), Direct(3)), ispanel in (false, true)
+                fc = Forecaster(make(); features=fs, strategy=strat, freq=Day(1),
+                                id=ispanel ? :id : nothing)
+                data = ispanel ? panel : single
+                f = fit(fc, data)
+                @test f.feature_names == [:y_lag_1, :y_rollmedian_5_lag_1,
+                                          :y_rollquantile_7_0_9_lag_2]
+                out = forecast(f, 3)
+                @test length(out.y_hat) == (ispanel ? 6 : 3)
+                @test all(isfinite, out.y_hat)
+                r = backtest(fc, data; horizon=3, initial=40, step=5, metrics=(mae,))
+                @test all(isfinite, r.forecasts.y_hat)
+            end
+        end
+
+        @testset "hot paths allocate a bounded amount" begin
+            yh, tn = collect(1.0:10.0), Date(2021, 3, 11)
+            ctx = M.FeatureContext(yh, tn, 10, nothing)
+            for f in (RollingMedian(3), RollingQuantile(3, 0.5))
+                @test featurevalues_allocs(f, ctx) ≤ 160
+                Ctx = M.FeatureContext{Vector{Float64},Date,Nothing}
+                @test Base.return_types(M.featurevalues!,
+                                        (Vector{Float64}, typeof(f), Ctx)) == [Nothing]
+            end
+        end
     end
 
     @testset "Calendar values" begin

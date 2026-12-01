@@ -7,8 +7,9 @@ interface: any MLJ `Deterministic` regressor is a valid base model, and a
 
 - Declarative feature engineering: [`FeatureSet`](@ref), [`Lag`](@ref),
   [`RollingMean`](@ref), [`RollingStd`](@ref), [`RollingMin`](@ref),
-  [`RollingMax`](@ref), [`Diff`](@ref), [`Calendar`](@ref), [`Fourier`](@ref),
-  [`Exogenous`](@ref), [`CustomFeature`](@ref).
+  [`RollingMax`](@ref), [`RollingMedian`](@ref), [`RollingQuantile`](@ref),
+  [`Diff`](@ref), [`Calendar`](@ref), [`Fourier`](@ref), [`Exogenous`](@ref),
+  [`CustomFeature`](@ref).
 - Pluggable strategies: [`Recursive`](@ref), [`Direct`](@ref).
 - Observation weights for models that support them: [`EqualWeights`](@ref) (the default),
   [`Recency`](@ref), [`EqualPerSeries`](@ref), [`ColumnWeights`](@ref); see
@@ -55,7 +56,7 @@ import Tables
 export Forecaster, FittedForecaster, fit, with_history, forecast, forecast_samples,
        backtest, BacktestResult, summarize,
        FeatureSet, Lag, RollingMean, RollingStd, RollingMin, RollingMax,
-       Diff, Calendar, Fourier, Exogenous, CustomFeature,
+       RollingMedian, RollingQuantile, Diff, Calendar, Fourier, Exogenous, CustomFeature,
        TargetFeature, TimeFeature, ExogenousFeature,
        ForecastStrategy, Recursive, Direct,
        WeightSpec, EqualWeights, Recency, EqualPerSeries, ColumnWeights,

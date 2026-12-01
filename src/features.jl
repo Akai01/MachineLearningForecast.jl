@@ -307,7 +307,9 @@ for (T, stem, fun, minw, example) in (
         (:RollingMin,  "rollmin",  :(minimum),         1,
          "RollingMin(14)        # min of the 14 values before the current row"),
         (:RollingMax,  "rollmax",  :(maximum),         1,
-         "RollingMax(14)        # max of the 14 values before the current row"))
+         "RollingMax(14)        # max of the 14 values before the current row"),
+        (:RollingMedian, "rollmedian", :(Statistics.median), 1,
+         "RollingMedian(7)      # median of the 7 values before the current row"))
     docstr = """
         $T(window; lag=1)
 
@@ -315,7 +317,8 @@ for (T, stem, fun, minw, example) in (
     before the current row, as column `y_$(stem)_<window>_lag_<lag>`. The shift
     `lag` is applied *before* the window, so with the default `lag=1` the window
     at row `t` covers `y[t-lag-window+1 : t-lag]` and never includes `y[t]`
-    (no leakage). Requires `window ≥ $minw` and `lag ≥ 1`.
+    (no leakage). Requires `window ≥ $minw` and `lag ≥ 1`. A `NaN` in
+    the window gives `NaN`.
 
     # Example
     ```julia
@@ -348,7 +351,8 @@ for (T, stem, fun, minw, example) in (
 end
 
 "Union of the rolling-statistic features, for shared method definitions."
-const RollingFeature = Union{RollingMean,RollingStd,RollingMin,RollingMax}
+const RollingFeature = Union{RollingMean,RollingStd,RollingMin,RollingMax,
+                             RollingMedian}
 
 minhistory(f::RollingFeature) = f.window + f.lag - 1
 
@@ -356,6 +360,65 @@ function featurevalues!(out::AbstractVector{Float64}, f::RollingFeature,
                         ctx::FeatureContext)
     hi = length(ctx.y) - f.lag + 1
     out[1] = _roll_fun(f)(view(ctx.y, (hi - f.window + 1):hi))
+    return nothing
+end
+
+"""
+    RollingQuantile(window, q; lag=1)
+
+Rolling `q`-quantile of the target over `window` values ending `lag` steps before
+the current row, as column `y_rollquantile_<window>_<q>_lag_<lag>` (`0.9` is
+written `0_9`). The quantile is the Hyndman and Fan (1996) type 7 estimate used by
+`Statistics.quantile`: with the window sorted as `x₍₁₎ ≤ … ≤ x₍ₙ₎`,
+`h = (n - 1) q + 1`, `j = floor(h)`, `g = h - j`, the value is
+`x₍ⱼ₎ + g (x₍ⱼ₊₁₎ - x₍ⱼ₎)`. So `q = 0` is the minimum, `q = 1` the maximum and
+`q = 0.5` the median. Requires `window ≥ 1`, `0 ≤ q ≤ 1` and `lag ≥ 1`; the window at
+row `t` covers `y[t-lag-window+1 : t-lag]` and never includes `y[t]` (no leakage).
+A `NaN` in the window gives `NaN`. Each row copies its
+window to sort it, so a fit costs `O(n · window)`.
+
+# Example
+```julia
+RollingQuantile(28, 0.9)           # 90% quantile of the 28 values before the row
+RollingQuantile.(28, [0.1, 0.9])   # one column per quantile
+RollingQuantile(7, 0.5; lag=7)     # median of the week ending a week back
+```
+"""
+struct RollingQuantile <: TargetFeature
+    window::Int
+    q::Float64
+    lag::Int
+    function RollingQuantile(window::Integer, q::Real, lag::Integer)
+        fix = "Use e.g. RollingQuantile(28, 0.9)."
+        _nobool(window, "RollingQuantile window", fix)
+        _nobool(q, "RollingQuantile q", fix; noun="number")
+        _nobool(lag, "RollingQuantile lag", "Use lag=1, the default.")
+        window ≥ 1 || throw(ArgumentError(
+            "RollingQuantile window must be ≥ 1, got $window. $fix"))
+        0 ≤ q ≤ 1 || throw(ArgumentError(
+            "RollingQuantile q must be in [0, 1], got $q. $fix"))
+        lag ≥ 1 || throw(ArgumentError(
+            "RollingQuantile lag must be ≥ 1, got $lag, which would include the " *
+            "current or a future target (leakage). Use lag=1, the default."))
+        # -0.0 + 0.0 is 0.0, so equal q gives one name.
+        new(Int(window), Float64(q) + 0.0, Int(lag))
+    end
+end
+RollingQuantile(window::Integer, q::Real; lag::Integer=1) = RollingQuantile(window, q, lag)
+
+function outputnames(f::RollingQuantile)
+    q = replace(string(f.q), "." => "_")
+    return [Symbol("y_rollquantile_", f.window, "_", q, "_lag_", f.lag)]
+end
+
+minhistory(f::RollingQuantile) = f.window + f.lag - 1
+
+function featurevalues!(out::AbstractVector{Float64}, f::RollingQuantile,
+                        ctx::FeatureContext)
+    hi = length(ctx.y) - f.lag + 1
+    w = view(ctx.y, (hi - f.window + 1):hi)
+    # quantile throws on NaN, so propagate it instead.
+    out[1] = any(isnan, w) ? NaN : Statistics.quantile(w, f.q)
     return nothing
 end
 
