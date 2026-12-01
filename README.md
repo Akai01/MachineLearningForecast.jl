@@ -125,14 +125,17 @@ above, covering the 28 steps after the new end.
 
 **No-leakage guarantee**: every target-history feature uses only information
 strictly *before* the current row's target (rolling windows and differences
-require `lag ≥ 1`), and the test suite asserts it. A backtest uses the realised values
-of the covariates, so it scores ex-post forecasts (Hyndman & Athanasopoulos 2021, §7.6).
-For covariates not known at the origin (a competitor's price, the weather) this
-typically understates the error of the real, ex-ante forecast, which also carries the
-error of forecasting the covariate. For covariates known in advance (calendar effects,
-planned promotions, prices you set) ex-ante and ex-post agree. To measure ex-ante
-error, supply in the held-out rows the covariate values that were available at the
-origin (a forecast, or a lagged column).
+require `lag ≥ 1`), and the test suite asserts it. A backtest of an `Exogenous`
+covariate uses its realised values, so it scores ex-post forecasts (Hyndman &
+Athanasopoulos 2021, §7.6). For covariates not known at the origin (a competitor's
+price, the weather) this typically understates the error of the real, ex-ante
+forecast, which also carries the error of forecasting the covariate. For covariates
+known in advance (calendar effects, planned promotions, prices you set) ex-ante and
+ex-post agree. Use `ExogenousLag` for a covariate observed only up to the origin: it
+reads the covariate only up to the forecast origin, so its backtest is ex-ante. With
+`Exogenous`, supply in the held-out rows the covariate values that were available at
+the origin (a forecast, or a column shifted by at least the horizon). The conventions
+page of the documentation has the recipes.
 
 ## Target transforms
 

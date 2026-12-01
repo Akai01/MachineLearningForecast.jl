@@ -10,8 +10,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `ExogenousLag(col, k)` (exported): the covariate `col` `k >= 1` steps before the row being
   forecast, `x_{t-k}` (`k = 1` is the latest value, at the origin), column
-  `<col>_lag_<k>`. For a covariate known only up to the origin (a competitor's price, the weather): it needs no `future`, the data of `fit` and
-  `with_history` must carry the column (complete: `missing` and `Inf` are errors, `NaN`
+  `<col>_lag_<k>`. For a covariate known only up to the origin (a competitor's price,
+  the weather): it needs no `future`, the data of `fit` and `with_history` must carry
+  the column (complete: `missing` and `Inf` are errors, `NaN`
   reaches the model), and a `backtest` of such a set is ex-ante. Under `Direct(h)` any
   horizon works (the value is `x[T+1-k]`, as `Lag(k)` counts from the origin). Under
   `Recursive` the horizon may not exceed the smallest `k` of the set: `forecast`,
@@ -51,6 +52,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   cap shapes the head model only; `SeasonalNaive` and `with_history` ignore it;
   `backtest` and `tune` refit with it per fold. An all-zero `ColumnWeights` error suggests
   raising `max_rows` when a cap is set and some rows have positive weight.
+- Documentation for `RollingMedian`, `RollingQuantile`, `EWM` and `ExogenousLag`: the
+  conventions recipes use the built-in median and `EWM`, and new sections "Choosing a
+  covariate feature", "Observed covariates" and "Per-series constants" (with the leakage
+  warning for constants computed from the whole series). The README's no-leakage
+  paragraph now separates the ex-post `Exogenous` backtest from the ex-ante `ExogenousLag`
+  one.
 - README section and an index-page section "Training-set controls" for `weights` and
   `max_rows`, with examples run by the docs build, and the sources in the conventions
   page's references.
