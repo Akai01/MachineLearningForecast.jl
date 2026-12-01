@@ -105,9 +105,10 @@ A [`WeightSpec`](@ref) that reads each row's weight from the data column `column
 `Symbol`), as given: scale it yourself (divide by its mean to keep the regularisation of
 an unweighted fit). The weights must be finite and `≥ 0`: zero removes a row from the loss
 while it still feeds the lags of later rows, and a `Bool` mask works. They are checked on
-every row the fit trains on, with an error that names the row, and not on the rows the
-features consume. `column` may not be the target, time or id column; it may be an exogenous
-input, but it is fed to the model only if you add an [`Exogenous`](@ref) feature. The column
+every row the features leave for training, including rows `max_rows` cuts off, with an
+error that names the row, and not on the rows the features consume. `column` may not be
+the target, time or id column; it may be an exogenous input, but it is fed to the model
+only if you add an [`Exogenous`](@ref) feature. The column
 is not needed to `forecast`, `with_history` or in a `future` table, but it must not use
 information after the row it weights. Under [`Direct`](@ref) the weight is that of the
 target row. To combine weights, for example [`Recency`](@ref) times a business weight,

@@ -29,7 +29,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   cap shapes the head model only; `SeasonalNaive` and `with_history` ignore it;
   `backtest` and `tune` refit with it per fold. An all-zero `ColumnWeights` error suggests
   raising `max_rows` when a cap is set and some rows have positive weight.
-
+- README section and an index-page section "Training-set controls" for `weights` and
+  `max_rows`, with examples run by the docs build, and the sources in the conventions
+  page's references.
 - README section and an index-page recipe "Forecast from newer data without refitting"
   for `with_history`, with a single-series and a panel cold-start example run by the
   docs build.

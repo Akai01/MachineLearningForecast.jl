@@ -185,6 +185,44 @@ iterated (`Recursive`) forecasts are often at least as accurate on stationary da
 the rules each feature, backtest and metric follows, with recipes for custom features.
 Its "References" section lists the sources cited in this README.
 
+## Training-set controls
+
+When a series drifts, old rows can mislead the model. `weights=` weights the training
+rows and `max_rows=` keeps only the last rows of each series. Both are tunable, so
+`tune` can choose them by backtest:
+
+```julia
+using MachineLearningForecast, EvoTrees, Dates
+
+features = FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek))
+model = EvoTreeRegressor(nrounds=200, eta=0.05)       # supports observation weights
+
+# gradual forgetting: a row 60 steps older than the last has half the weight
+fc = Forecaster(model; features, freq=Day(1), weights=Recency(60))
+
+# a hard window: each model trains on the last 365 rows of every series
+capped = Forecaster(model; features, freq=Day(1), max_rows=365)
+
+# a panel in which every series counts the same, however long it is
+panel_fc = Forecaster(model; features, freq=Day(1), id=:unique_id,
+                      weights=EqualPerSeries())
+
+# your own weights: 0 drops known outliers from the loss, 2 doubles the promotion days
+fc_w = Forecaster(model; features, freq=Day(1), weights=ColumnWeights(:w))
+
+# choose by backtest
+tune(fc, df; grid=(weights=[EqualWeights(), Recency(30), Recency(90)],
+                   max_rows=[nothing, 365]),
+     horizon=28, initial=730)
+```
+
+A model needs `MLJModelInterface.supports_weights` for a `weights` spec other than
+`EqualWeights()`; one without it is refused when the `Forecaster` is built.
+With `SplitConformal` the controls shape the
+model fitted without the holdout, and the calibration errors stay unweighted.
+The [home page of the docs](docs/src/index.md) runs every control on a small weighted
+model.
+
 ## Probabilistic forecasts
 
 `ConformalSeasonalPool(period; freq)` is the training-free forecaster of Conformal

@@ -58,7 +58,10 @@ These are load-bearing; please follow them:
   return value is a columntable too. The package deliberately has **no
   DataFrames.jl dependency**; do not add one.
 - **Model genericity via MLJ.** Never hard-code a learner. Anything
-  implementing the MLJ model interface must work as a base model.
+  implementing the MLJ model interface must work as a base model. A model gets
+  observation weights only if it declares `MLJModelInterface.supports_weights`
+  and takes `w` as the fifth argument of `fit`; any weight spec but
+  `EqualWeights()` on another model is refused.
 - **Immutable specs, explicit fitted state.** `Forecaster` is immutable; `fit`
   returns a `FittedForecaster` and never mutates user data or model prototypes.
 - **No leakage.** Every `AtOrigin` feature (every `TargetFeature` by default)

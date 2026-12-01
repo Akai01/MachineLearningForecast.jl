@@ -23,10 +23,11 @@ values after fold 1's test window and checks that nothing in fold 1 moves. With
 rows, and the head sees nothing after the earliest holdout start of any series it
 calibrates, so it never sees the rows that measure its errors; the same test runs for it.
 
-One case is yours to keep: a [`CustomFeature`](@ref) function must read only
+Two cases are yours to keep. A [`CustomFeature`](@ref) function must read only
 the history it is given. A function that reads a captured series or
 `parent(h)` bypasses the guarantee. When the forecaster has a target
-transform, the history is the transformed target.
+transform, the history is the transformed target. A [`ColumnWeights`](@ref)
+column must not use information after the row it weights.
 
 ## Conventions
 
@@ -356,6 +357,9 @@ summarize(backtest(snaive, df; horizon = 14, windows = 3, metrics = (mae, smape)
 
 ## References
 
+- Barber, R. F., Candès, E. J., Ramdas, A., & Tibshirani, R. J. (2023). Conformal
+  prediction beyond exchangeability. *The Annals of Statistics*, 51(2), 816–845.
+  <https://doi.org/10.1214/23-AOS2276>
 - Ben Taieb, S., Bontempi, G., Atiya, A. F., & Sorjamaa, A. (2012). A review and
   comparison of strategies for multi-step ahead time series forecasting based on
   the NN5 forecasting competition. *Expert Systems with Applications*, 39(8),
@@ -364,6 +368,8 @@ summarize(backtest(snaive, df; horizon = 14, windows = 3, metrics = (mae, smape)
   cross-validation for evaluating autoregressive time series prediction.
   *Computational Statistics & Data Analysis*, 120, 70–83.
   <https://doi.org/10.1016/j.csda.2017.11.003>
+- Brown, R. G. (1963). *Smoothing, forecasting and prediction of discrete time series*.
+  Prentice-Hall.
 - Cerqueira, V., Torgo, L., & Mozetič, I. (2020). Evaluating time series
   forecasting models: an empirical study on performance estimation methods.
   *Machine Learning*, 109(11), 1997–2028.
@@ -378,6 +384,9 @@ summarize(backtest(snaive, df; horizon = 14, windows = 3, metrics = (mae, smape)
 - Ferro, C. A. T., Richardson, D. S., & Weigel, A. P. (2008). On the effect of ensemble
   size on the discrete and continuous ranked probability scores. *Meteorological
   Applications*, 15(1), 19–24. <https://doi.org/10.1002/met.45>
+- Gama, J., Žliobaitė, I., Bifet, A., Pechenizkiy, M., & Bouchachia, A. (2014). A survey
+  on concept drift adaptation. *ACM Computing Surveys*, 46(4), article 44.
+  <https://doi.org/10.1145/2523813>
 - Gneiting, T., & Katzfuss, M. (2014). Probabilistic forecasting. *Annual Review of
   Statistics and Its Application*, 1, 125–151.
   <https://doi.org/10.1146/annurev-statistics-062713-085831>
@@ -419,6 +428,9 @@ summarize(backtest(snaive, df; horizon = 14, windows = 3, metrics = (mae, smape)
 - Papadopoulos, H., Proedrou, K., Vovk, V., & Gammerman, A. (2002). Inductive confidence
   machines for regression. In *Machine Learning: ECML 2002*, LNCS 2430, 345–356.
   Springer. <https://doi.org/10.1007/3-540-36755-1_29>
+- Pesaran, M. H., & Timmermann, A. (2007). Selection of estimation window in the
+  presence of breaks. *Journal of Econometrics*, 137(1), 134–161.
+  <https://doi.org/10.1016/j.jeconom.2006.03.010>
 - Vovk, V., Petej, I., Nouretdinov, I., Manokhin, V., & Gammerman, A. (2020).
   Computationally efficient versions of conformal predictive distributions.
   *Neurocomputing*, 397, 292–308. <https://doi.org/10.1016/j.neucom.2019.10.110>
@@ -426,6 +438,9 @@ summarize(backtest(snaive, df; horizon = 14, windows = 3, metrics = (mae, smape)
   empirical confidence limits for economic forecasts. *Journal of the American
   Statistical Association*, 66(336), 752–754.
   <https://doi.org/10.1080/01621459.1971.10482340>
+- Williamson, J. M., Datta, S., & Satten, G. A. (2003). Marginal analyses of clustered
+  data when cluster size is informative. *Biometrics*, 59(1), 36–42.
+  <https://doi.org/10.1111/1541-0420.00005>
 - Zamo, M., & Naveau, P. (2018). Estimation of the continuous ranked probability score
   with limited information and applications to ensemble weather forecasts. *Mathematical
   Geosciences*, 50(2), 209–234. <https://doi.org/10.1007/s11004-017-9709-7>
