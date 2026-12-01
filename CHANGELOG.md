@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `EWM(alpha; lag=1)` (exported): the exponentially weighted mean of the target, the
+  simple-exponential-smoothing level `l_1 = y_1`, `l_j = alpha*y_j + (1-alpha)*l_{j-1}`
+  over the whole history ending `lag` steps before the current row (`0 < alpha <= 1`),
+  column `y_ewm_<alpha>_lag_<l>`. One column per object: `EWM.([0.1, 0.5])` gives several.
+  The first row with a value holds `y_1`. A `NaN` in the history gives `NaN`. A fit costs
+  `O(n)`; a forecast step costs `O(history)`.
 - `RollingMedian(window; lag=1)` and `RollingQuantile(window, q; lag=1)` (both exported):
   the median and the `q`-quantile (`0 <= q <= 1`, Hyndman and Fan type 7, as
   `Statistics.quantile`) of the `window` target values ending `lag` steps before the

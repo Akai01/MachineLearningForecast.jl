@@ -92,7 +92,7 @@
         # Each target feature drops minhistory rows per series.
         for g in (RollingMean(3; lag=2), RollingStd(2), RollingMin(2; lag=4),
                   RollingMax(6), RollingMedian(6), RollingQuantile(4, 0.9; lag=2),
-                  Diff(2),
+                  EWM(0.3), EWM(0.6; lag=3), Diff(2),
                   CustomFeature(:hm, mean, 7))
             mh = MachineLearningForecast.minhistory(g)
             fg = fit(mk(TestModels.MeanModel(), FeatureSet(Lag(1), g)), panel)

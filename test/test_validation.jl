@@ -291,7 +291,7 @@ end
     @testset "export surface is pinned" begin
         # The README quotes these counts; keep them honest.
         exports = setdiff(names(MachineLearningForecast), [:MachineLearningForecast])
-        @test length(exports) == 64
+        @test length(exports) == 65
         @test :with_history in exports && with_history isa Function
         @test :summarize in exports && summarize isa Function
         @test :Forecaster in exports && :tune in exports && :mase in exports
@@ -312,7 +312,7 @@ end
             @test name in exports && getfield(MachineLearningForecast, name) isa Type
         end
         @test !(:weights in exports)
-        for name in (:RollingMedian, :RollingQuantile)
+        for name in (:RollingMedian, :RollingQuantile, :EWM)
             @test name in exports && getfield(MachineLearningForecast, name) isa Type
         end
         # Types are exported; extension functions are imported.

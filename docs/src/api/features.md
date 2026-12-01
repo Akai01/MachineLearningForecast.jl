@@ -23,6 +23,7 @@ RollingMin
 RollingMax
 RollingMedian
 RollingQuantile
+EWM
 Diff
 Calendar
 Fourier

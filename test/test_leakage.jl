@@ -24,6 +24,7 @@
     feats = [Lag(1), Lag(5), RollingMean(3), RollingStd(4; lag=2), RollingMin(2),
              RollingMax(3; lag=3), RollingMedian(3), RollingMedian(4; lag=2),
              RollingQuantile(5, 0.3), RollingQuantile(3, 0.9; lag=3),
+             EWM(0.3), EWM(0.7; lag=3),
              Diff(2; lag=2), Diff(1; lag=1),
              Calendar(:dayofweek, :month), Fourier(7, 2), Exogenous(:promo), customs...]
 

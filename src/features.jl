@@ -423,6 +423,88 @@ function featurevalues!(out::AbstractVector{Float64}, f::RollingQuantile,
 end
 
 """
+    EWM(alpha; lag=1)
+
+Exponentially weighted mean of the target, as column `y_ewm_<alpha>_lag_<lag>` (`0.3`
+is written `0_3`). It is the level of simple exponential smoothing (Hyndman and
+Athanasopoulos, *Forecasting: Principles and Practice*, 3rd ed., section 8.1):
+`lⱼ = α yⱼ + (1 - α) lⱼ₋₁` (FPP3 section 8.1), started at `l₁ = y₁`, so `lⱼ` is a
+weighted average of all values up to `j`. The weight of `yⱼ₋ᵢ` is `α(1 - α)ⁱ`,
+except for `y₁`, which keeps the rest, `(1 - α)^(j-1)`. The value at row `t`
+is `l` after the last value `lag` steps back, over the whole history before the row
+(`y[1 : t-lag]`), so it never includes `y[t]` (no leakage). A larger `alpha` forgets
+faster; for finite values, `alpha = 1` is `Lag(lag)`. Requires `0 < alpha ≤ 1` and
+`lag ≥ 1`.
+
+The start `l₁ = y₁` is a choice of this package (heuristic starting values are
+reviewed in Gardner, 2006): the first rows hold little more than `y₁`. To drop them,
+add a feature with a larger `minhistory`, for example `Lag(30)`. A `NaN` in the
+history gives `NaN`. A fit costs `O(n)`, a forecast step `O(history)`.
+
+# Example
+```julia
+EWM(0.3)              # smoothed level of the target up to the previous row
+EWM.([0.1, 0.5])      # one column per alpha
+EWM(0.2; lag=7)       # the level as of a week ago
+```
+"""
+struct EWM <: TargetFeature
+    alpha::Float64
+    lag::Int
+    function EWM(alpha::Real, lag::Integer)
+        fix = "Use e.g. EWM(0.3)."
+        _nobool(alpha, "EWM alpha", fix; noun="number")
+        _nobool(lag, "EWM lag", "Use lag=1, the default.")
+        0 < alpha ≤ 1 || throw(ArgumentError(
+            "EWM alpha must be in (0, 1], got $alpha. $fix"))
+        lag ≥ 1 || throw(ArgumentError(
+            "EWM lag must be ≥ 1, got $lag, which would include the current or a " *
+            "future target (leakage). Use lag=1, the default."))
+        new(Float64(alpha), Int(lag))
+    end
+end
+EWM(alpha::Real; lag::Integer=1) = EWM(alpha, lag)
+
+function outputnames(f::EWM)
+    a = replace(string(f.alpha), "." => "_")
+    return [Symbol("y_ewm_", a, "_lag_", f.lag)]
+end
+
+minhistory(f::EWM) = f.lag
+
+# One shared step, so both paths agree bitwise.
+_ewm_step(m::Float64, y::Float64, a::Float64) = a * y + (1 - a) * m
+
+function _ewm_level(y::AbstractVector{Float64}, alpha::Float64, J::Int)
+    m = y[1]
+    for j in 2:J
+        m = _ewm_step(m, y[j], alpha)
+    end
+    return m
+end
+
+function featurevalues!(out::AbstractVector{Float64}, f::EWM, ctx::FeatureContext)
+    out[1] = _ewm_level(ctx.y, f.alpha, length(ctx.y) - f.lag + 1)
+    return nothing
+end
+
+# The default would rerun the loop per row: O(n^2).
+function materialize!(out::ColumnAccumulator, f::EWM, s::TrainingSeries)
+    col = Vector{Union{Missing,Float64}}(missing, length(s.y))
+    J = length(s.y) - f.lag
+    if J ≥ 1
+        m = s.y[1]
+        col[1 + f.lag] = m
+        for j in 2:J
+            m = _ewm_step(m, s.y[j], f.alpha)
+            col[j + f.lag] = m
+        end
+    end
+    push!(out, only(outputnames(f)) => col)
+    return out
+end
+
+"""
     Diff(k; lag=1)
 
 Lagged difference of the target, `y_{t-lag} - y_{t-lag-k}`, as column

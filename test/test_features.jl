@@ -304,7 +304,7 @@ end
                  RollingStd(5; lag=3), RollingMin(3), RollingMin(2; lag=4),
                  RollingMax(4), RollingMax(3; lag=2),
                  RollingMedian(3), RollingMedian(4; lag=2), RollingQuantile(5, 0.3),
-                 RollingQuantile(3, 0.9; lag=3),
+                 RollingQuantile(3, 0.9; lag=3), EWM(0.3), EWM(0.05; lag=3), EWM(1; lag=2),
                  Diff(1), Diff(2; lag=3), Diff(5), Diff(1; lag=4),
                  Calendar(:year, :quarter, :month, :weekofyear, :dayofweek,
                           :dayofmonth, :dayofyear, :hour, :minute),
@@ -519,6 +519,156 @@ end
                 @test Base.return_types(M.featurevalues!,
                                         (Vector{Float64}, typeof(f), Ctx)) == [Nothing]
             end
+        end
+    end
+
+    @testset "EWM" begin
+        M = MachineLearningForecast
+        onames(f) = M.outputnames(f)
+
+        @testset "names, minhistory, equality" begin
+            @test onames(EWM(0.3)) == [:y_ewm_0_3_lag_1]
+            @test onames(EWM(0.05; lag=2)) == [:y_ewm_0_05_lag_2]
+            @test onames(EWM(1)) == [:y_ewm_1_0_lag_1]
+            @test onames(EWM(1 // 2)) == [:y_ewm_0_5_lag_1]
+            @test M.minhistory(EWM(0.3)) == 1
+            @test M.minhistory(EWM(0.3; lag=4)) == 4
+            @test EWM(0.3) == EWM(0.3)
+            @test hash(EWM(0.3)) == hash(EWM(0.3))
+            @test EWM(0.3) != EWM(0.4)
+            @test EWM(0.3) != EWM(0.3; lag=2)
+            @test EWM(0.3, 2) == EWM(0.3; lag=2)
+            @test EWM(1).alpha === 1.0
+            @test EWM(0.3) isa M.TargetFeature
+            @test M.anchor(EWM(0.3)) isa M.AtOrigin
+            fs = FeatureSet(EWM(0.1), EWM(0.5))
+            @test onames(fs) == [:y_ewm_0_1_lag_1, :y_ewm_0_5_lag_1]
+            @test onames.(EWM.([0.1, 0.5])) == [[:y_ewm_0_1_lag_1], [:y_ewm_0_5_lag_1]]
+        end
+
+        @testset "exact values (hand-computed, dyadic)" begin
+            # The levels of y with alpha = 0.5; the feature at row i is level i-1.
+            levels = [3, 2, 3, 2, 3.5, 6.25, 4.125, 5.0625, 5.03125]
+            col = materialize(EWM(0.5)).y_ewm_0_5_lag_1
+            @test ismissing(col[1])
+            @test col[2:10] == levels
+            col2 = materialize(EWM(0.5; lag=2)).y_ewm_0_5_lag_2
+            @test all(ismissing, col2[1:2])
+            @test col2[3:10] == levels[1:8]
+            # One value of history is the first level.
+            @test rowvalues(EWM(0.5), [7.0], Date(2021, 3, 2)) == [7.0]
+            @test rowvalues(EWM(0.2; lag=2), [7.0, 9.0], Date(2021, 3, 3)) == [7.0]
+            # alpha = 1 is the lag, exactly.
+            for lag in 1:3
+                e = only(last.(columns(EWM(1; lag), y, t, df)))
+                l = only(last.(columns(Lag(lag), y, t, df)))
+                @test isequal(e, l)
+            end
+        end
+
+        @testset "closed form of the recursion" begin
+            # l_J = sum_{i=0}^{J-2} a (1-a)^i y_{J-i} + (1-a)^(J-1) y_1.
+            rng = StableRNG(91)
+            for _ in 1:20
+                a = 0.01 + 0.99 * rand(rng)
+                J = rand(rng, 2:60)
+                yr = 5 .* randn(rng, J + 3)
+                want = sum(a * (1 - a)^i * yr[J - i] for i in 0:(J - 2)) +
+                       (1 - a)^(J - 1) * yr[1]
+                got = only(rowvalues(EWM(a), yr[1:J], Date(2021, 3, 1)))
+                @test isapprox(got, want; rtol=1e-12)
+            end
+        end
+
+        @testset "constructor errors" begin
+            for bad in (0, 0.0, -0.1, 1.5, NaN, Inf, -Inf)
+                @test_throws ArgumentError EWM(bad)
+                @test_throws "EWM alpha must be in (0, 1], got $bad. Use e.g. EWM(0.3)." (
+                    EWM(bad))
+            end
+            for bad in (true, false)
+                @test_throws "EWM alpha must be a number, not the Bool $bad. Use e.g. " *
+                             "EWM(0.3)." EWM(bad)
+                @test_throws "EWM lag must be a whole number, not the Bool $bad. Use " *
+                             "lag=1, the default." EWM(0.3; lag=bad)
+            end
+            @test_throws ArgumentError EWM(0.3; lag=0)
+            @test_throws "EWM lag must be ≥ 1, got 0, which would include the current " *
+                         "or a future target (leakage). Use lag=1, the default." (
+                EWM(0.3; lag=0))
+            @test_throws "EWM lag must be ≥ 1, got -2" EWM(0.3, -2)
+            @test_throws MethodError EWM("0.3")
+            @test_throws MethodError EWM(0.3, 1.5)
+            # A typed keyword gives a TypeError, as in the family.
+            @test_throws TypeError EWM(0.3; lag=1.5)
+        end
+
+        @testset "a NaN in the history gives NaN from then on" begin
+            yn = [1.0, 2.0, NaN, 4.0, 5.0, 6.0, 7.0]
+            for lag in (1, 2)
+                f = EWM(0.4; lag)
+                for i in (lag + 1):7
+                    v = only(rowvalues(f, yn[1:(i - 1)], Date(2021, 3, 1) + Day(i)))
+                    @test isnan(v) == (i - lag ≥ 3)
+                end
+            end
+        end
+
+        @testset "the batch path is an override and is linear" begin
+            M2 = MachineLearningForecast
+            gen = which(M2.materialize!, (M2.ColumnAccumulator, M2.Lag, M2.TrainingSeries))
+            own = which(M2.materialize!, (M2.ColumnAccumulator, M2.EWM, M2.TrainingSeries))
+            @test own != gen
+            @test own.sig.parameters[3] === M2.EWM
+            n = 1000
+            yv, tv = cumsum(randn(StableRNG(92), n)), Date(2022, 1, 1) .+ Day.(0:(n - 1))
+            ts = M2.TrainingSeries(yv, tv, (ds=tv, y=yv), 0)
+            @test materialize_allocs(EWM(0.3), ts) < 12n
+            # The override and the row function agree bit for bit.
+            for f in (EWM(0.3), EWM(0.05; lag=3), EWM(1; lag=2))
+                col = only(last.(columns(f, yv, tv, (ds=tv, y=yv))))
+                mh = M2.minhistory(f)
+                @test all(ismissing, col[1:mh])
+                @test all(i -> col[i] == only(rowvalues(f, yv[1:(i - 1)], tv[i])),
+                          (mh + 1):n)
+            end
+            # A series no longer than the lag has no value yet.
+            short = columns(EWM(0.3; lag=3), yv[1:3], tv[1:3], (ds=tv[1:3], y=yv[1:3]))
+            @test all(ismissing, only(last.(short)))
+        end
+
+        @testset "two models, single and panel, both strategies" begin
+            n = 60
+            ds = collect(Date(2022, 1, 1):Day(1):(Date(2022, 1, 1) + Day(n - 1)))
+            yv = 20 .+ 3 .* sin.(2π .* (1:n) ./ 7) .+ randn(StableRNG(93), n)
+            single = (ds=ds, y=yv)
+            ids = repeat(["a", "b"]; inner=n)
+            panel = (id=ids, ds=repeat(ds, 2),
+                     y=[yv; 50 .+ 2 .* sin.(2π .* (1:n) ./ 7) .+ randn(StableRNG(94), n)])
+            fs = FeatureSet(Lag(1), EWM(0.3), EWM(0.05; lag=2))
+            makers = (() -> EvoTreeRegressor(nrounds=5),
+                      () -> DecisionTreeRegressor(max_depth=3, rng=StableRNG(1)))
+            @testset "$(nameof(typeof(make()))), $strat, panel=$ispanel" for make in
+                    makers, strat in (Recursive(), Direct(3)), ispanel in (false, true)
+                fc = Forecaster(make(); features=fs, strategy=strat, freq=Day(1),
+                                id=ispanel ? :id : nothing)
+                data = ispanel ? panel : single
+                f = fit(fc, data)
+                @test f.feature_names == [:y_lag_1, :y_ewm_0_3_lag_1, :y_ewm_0_05_lag_2]
+                out = forecast(f, 3)
+                @test length(out.y_hat) == (ispanel ? 6 : 3)
+                @test all(isfinite, out.y_hat)
+                r = backtest(fc, data; horizon=3, initial=40, step=5, metrics=(mae,))
+                @test all(isfinite, r.forecasts.y_hat)
+            end
+        end
+
+        @testset "the row function allocates nothing and infers" begin
+            ctx = M.FeatureContext(collect(1.0:10.0), Date(2021, 3, 11), 10, nothing)
+            @test featurevalues_allocs(EWM(0.3), ctx) == 0
+            Ctx = M.FeatureContext{Vector{Float64},Date,Nothing}
+            @test Base.return_types(M.featurevalues!,
+                                    (Vector{Float64}, EWM, Ctx)) == [Nothing]
         end
     end
 
