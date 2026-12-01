@@ -188,8 +188,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   under `Direct`, realised covariates in a backtest, the series scored in a
   panel backtest, gaps and missing values, how metrics aggregate, MLJ's `CV()`
   on time series, intermittent series); how to choose between `Recursive` and
-  `Direct`; a "References" section with the literature behind these
-  conventions; and recipes
+  `Direct`; and recipes
   for a rolling median, an exponentially weighted mean, the share of zeros and
   the time since the last non-zero value as `CustomFeature`s, a holiday
   `TimeFeature`, a parent aggregate or a covariate shifted by at least the
@@ -563,6 +562,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `CustomFeature` is parametric in its function (`CustomFeature{F}`), so the
   call to it is statically dispatched; behaviour, equality and the printed form
   are unchanged.
+- Documentation: a references page and the notation of the mathematics. The
+  references moved there from the "Leakage and conventions" page, so the anchor
+  `conventions/#References` is gone; link to `references/` instead.
 
 ### Removed
 

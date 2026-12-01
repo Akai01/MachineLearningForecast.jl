@@ -6,7 +6,7 @@ to score the result. It marks our own choices as ours. The code blocks are plain
 are not run when the documentation is built, except in [Intervals for any model](@ref),
 where all but one are run. Their output was produced with Julia 1.12.5, and the random draws
 can differ on other Julia versions (see [The draws and the random generator](@ref)).
-Sources are listed under [References](conventions.md#References).
+Sources are listed under [References](references.md).
 
 The package gives probabilistic forecasts in two shapes. Conformal Seasonal Pools (CSP;
 Manokhin 2026) work around the seasonal naive forecast and train nothing. The next section

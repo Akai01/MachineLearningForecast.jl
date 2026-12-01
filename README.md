@@ -190,7 +190,7 @@ iterated (`Recursive`) forecasts are often at least as accurate on stationary da
 
 [Leakage and conventions](docs/src/conventions.md) compares the two strategies and lists
 the rules each feature, backtest and metric follows, with recipes for custom features.
-Its "References" section lists the sources cited in this README.
+The sources cited in this README are listed in [References](docs/src/references.md).
 
 ## Training-set controls
 

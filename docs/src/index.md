@@ -246,7 +246,7 @@ w = 2.0 .^ (-age ./ 30) .* business_weight   # then ColumnWeights(:w)
   target transform, the lags and the rolling windows see: they still use the whole
   history. [`with_history`](@ref) trains nothing, so it ignores both controls.
 
-The sources are listed under [References](conventions.md#References).
+The sources are listed under [References](references.md).
 
 ## API reference
 
