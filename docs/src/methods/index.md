@@ -14,9 +14,13 @@ The pages of the section so far:
 
 - [Features](features.md): what the model sees at a row, for each feature.
 - [Strategies](strategies.md): the training pairs of `Recursive` and `Direct`, the forecast
-  step by step, the `Lag` rule and the trade-off between them.
+  step by step, the `Lag` rule, the trade-off between them, and how the training frame is
+  built (one model on a panel, weights, `max_rows`).
 - [Transforms](transforms.md): what each target transform removes, why a tree needs them and
   how forecasts are mapped back.
+- [Metrics and backtest](evaluation.md): the error measures and why `smape` is discouraged,
+  the scaled errors, the folds of `initial` and `windows`, and how the errors of a panel and
+  of the folds become one number.
 
 ## Notation
 

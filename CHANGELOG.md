@@ -273,6 +273,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Documentation: the mathematics of the strategies (`methods/strategies.md`: training pairs,
   the forecast step by step, `Direct` anchors, the `Lag` phase rule, `ExogenousLag` limit) and of
   the target transforms (`methods/transforms.md`), with checks the docs build runs.
+- Documentation: the mathematics of the metrics and the backtest (`methods/evaluation.md`:
+  the error measures, why `smape` is discouraged, the scaled errors worked by hand, the
+  folds of `initial` and `windows`, the aggregation over series and folds) and the section
+  "How the training frame is built" of `methods/strategies.md` (one global model on a panel,
+  `Recency`, `EqualPerSeries`, the weight of a `Direct` pair, `max_rows`), with checks the
+  docs build runs.
 
 ### Changed
 
