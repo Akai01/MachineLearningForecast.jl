@@ -289,8 +289,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   leakage means, chapter 2 `guide/accuracy.md`, `SeasonalNaive` and naive baselines,
   `backtest` with `initial` and `windows`, `mae`, `rmse`, `Mase` and `summarize`, chapter 3
   `guide/features.md`, a gallery of the feature families and four feature sets scored with
-  `backtest`, and chapter 4 `guide/horizons.md`, `Recursive` against `Direct`, scores per step,
-  the `Lag` phase rule and the `Direct` horizon limit), with examples the docs build runs.
+  `backtest`, chapter 4 `guide/horizons.md`, `Recursive` against `Direct`, scores per step,
+  the `Lag` phase rule and the `Direct` horizon limit, chapter 5 `guide/transforms.md`, the
+  tree that cannot follow a trend and the transforms that could fix it, scored in a backtest, and
+  chapter 6 `guide/covariates-panels.md`, `Exogenous` with `future`, `ExogenousLag` under
+  `Direct` and its `Recursive` limit, ex-ante against ex-post, and a panel with `id` and
+  `MeanScale()`), with examples the docs build runs.
 
 ### Changed
 

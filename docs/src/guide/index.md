@@ -30,12 +30,13 @@ of changes to try.
    rhythm.
 4. [One step or many](horizons.md): let one model feed on its own forecasts, or fit one model
    per step.
-5. Trends and seasons: remove a trend before the model sees it.
-6. Covariates and many series: use outside variables, and fit one model to a panel.
+5. [Trends and seasons](transforms.md): remove a trend before the model sees it.
+6. [Covariates and many series](covariates-panels.md): use outside variables, and fit one model
+   to a panel.
 7. How sure are we?: put an interval around each forecast.
 8. Improving and maintaining: tune the pipeline and update it with new data.
 
-Chapters 5 to 8 are still being written. They appear here as plain text until each page
+Chapters 7 and 8 are still being written. They appear here as plain text until each page
 exists.
 
 ## The data
@@ -49,8 +50,8 @@ numbers, so you get the same numbers on every run.
 
 - **Daily.** One year of days, with a weekly pattern and a little noise. Chapters 1 to 4
   use it.
-- **Monthly.** Ten years of months, with a trend and a yearly season. It shows what a tree
-  cannot do alone, in chapter 5.
+- **Monthly.** Ten years of months, with a trend and a yearly season. Chapter 5 uses it to show
+  what a tree cannot do alone.
 - **Covariates and a panel.** A series that follows an outside variable, and four series
   fitted by one model, in chapter 6.
 
