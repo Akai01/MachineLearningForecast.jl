@@ -33,11 +33,10 @@ of changes to try.
 5. [Trends and seasons](transforms.md): remove a trend before the model sees it.
 6. [Covariates and many series](covariates-panels.md): use outside variables, and fit one model
    to a panel.
-7. How sure are we?: put an interval around each forecast.
-8. Improving and maintaining: tune the pipeline and update it with new data.
-
-Chapters 7 and 8 are still being written. They appear here as plain text until each page
-exists.
+7. [How sure are we?](uncertainty.md): put an interval around each forecast, and check how
+   often it holds.
+8. [Improving and maintaining](improving.md): tune the pipeline, make it forget old rows and
+   update it with new data.
 
 ## The data
 
@@ -48,14 +47,12 @@ without the earlier ones, and you can copy its blocks into a Julia session in or
 The series are synthetic and deterministic. Pseudo-noise such as `cos(i^2)` replaces random
 numbers, so you get the same numbers on every run.
 
-- **Daily.** One year of days, with a weekly pattern and a little noise. Chapters 1 to 4
-  use it.
+- **Daily.** One year of days, with a weekly pattern and a little noise. Chapters 1 to 4, 7
+  and 8 use it. Chapter 8 also adds a jump in the level.
 - **Monthly.** Ten years of months, with a trend and a yearly season. Chapter 5 uses it to show
   what a tree cannot do alone.
 - **Covariates and a panel.** A series that follows an outside variable, and four series
   fitted by one model, in chapter 6.
-
-Chapters 7 and 8 reuse these series.
 
 ## Where the reasons are
 

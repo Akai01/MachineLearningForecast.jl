@@ -46,7 +46,7 @@ The other keywords keep their defaults for now, and each has a later chapter:
 - `strategy = Recursive()` forecasts one step at a time (chapter 4).
 - `transform = NoTransform()` leaves the target as it is (chapter 5).
 - `id = nothing` means one series; a column name means a panel of many (chapter 6).
-- `intervals = nothing` gives point forecasts only (chapter 7).
+- `intervals = nothing` gives point forecasts only ([chapter 7](uncertainty.md)).
 
 ## Fit and forecast
 

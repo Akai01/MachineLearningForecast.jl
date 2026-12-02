@@ -291,10 +291,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `guide/features.md`, a gallery of the feature families and four feature sets scored with
   `backtest`, chapter 4 `guide/horizons.md`, `Recursive` against `Direct`, scores per step,
   the `Lag` phase rule and the `Direct` horizon limit, chapter 5 `guide/transforms.md`, the
-  tree that cannot follow a trend and the transforms that could fix it, scored in a backtest, and
+  tree that cannot follow a trend and the transforms that could fix it, scored in a backtest,
   chapter 6 `guide/covariates-panels.md`, `Exogenous` with `future`, `ExogenousLag` under
   `Direct` and its `Recursive` limit, ex-ante against ex-post, and a panel with `id` and
-  `MeanScale()`), with examples the docs build runs.
+  `MeanScale()`, chapter 7 `guide/uncertainty.md`, `SplitConformal` intervals, their refusal
+  for a holdout that is too small, `Coverage` and `IntervalWidth` in a `backtest`, the
+  absence of a coverage guarantee, `forecast_samples` and `ConformalSeasonalPool` as a
+  training-free baseline, and chapter 8 `guide/improving.md`, `tune` with `GridSearch` and
+  `RandomSearch` and the optimism of its best score, `Recency` and `max_rows`, and
+  `with_history`), with examples the docs build runs.
 
 ### Changed
 
