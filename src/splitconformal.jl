@@ -1,3 +1,6 @@
+# Interval methods that hold out the last rows.
+abstract type HoldoutIntervals end
+
 """
     SplitConformal(; holdout)
 
@@ -176,7 +179,7 @@ backtest(fc, df; horizon=12, initial=84, step=12, levels=(95,),
          metrics=(crps, Coverage(95)))
 ```
 """
-struct SplitConformal
+struct SplitConformal <: HoldoutIntervals
     holdout::Int
     function SplitConformal(; holdout=nothing)
         holdout === nothing && throw(ArgumentError(
@@ -220,14 +223,15 @@ _depth(strategy, features, c::Integer) = min(horizon_limit(strategy, features), 
 _level_text(L::Float64) = isinteger(L) ? string(Int(L)) : string(L)
 
 # Levels nothing or empty get the depth rule only.
-function _support_message(c::Int, h::Int, depth::Int, levels, who::AbstractString)
+function _support_message(c::Int, h::Int, depth::Int, levels, who::AbstractString,
+                          name::AbstractString="SplitConformal(holdout=$c)")
     K = c - h + 1
     back = who == "backtest horizon"
     if h > depth
         n = "$depth step$(depth == 1 ? "" : "s")"
         steps = back ? "Use horizon <= $depth" : "Forecast at most $n"
         return "$who $h needs at least 9 calibration errors per step, but " *
-               "intervals=SplitConformal(holdout=$c) gives $(max(K, 0)) at that " *
+               "intervals=$name gives $(max(K, 0)) at that " *
                "horizon (the origins that have $h actuals). $steps, or fit with " *
                "holdout >= $(h + 8)."
     end
@@ -240,7 +244,7 @@ function _support_message(c::Int, h::Int, depth::Int, levels, who::AbstractStrin
     n = "$max_h step$(max_h == 1 ? "" : "s")"
     steps = max_h < 1 ? "" : back ? "use horizon <= $max_h, " : "forecast at most $n, "
     return "levels=($(_level_text(L)),) needs at least $need calibration errors per " *
-           "step, but intervals=SplitConformal(holdout=$c) gives $K at $who $h " *
+           "step, but intervals=$name gives $K at $who $h " *
            "(the origins that have $h actual$(h == 1 ? "" : "s")), which supports " *
            "central levels up to $top. Pass levels <= $top, $(steps)or fit with " *
            "holdout >= $(need + h - 1)."
@@ -249,7 +253,7 @@ end
 # Bounds the history copies that one call holds.
 const _CALIBRATION_STATES = 4096
 
-function _check_rows(iv::SplitConformal, fc::Forecaster{M,S,Nothing},
+function _check_rows(iv::HoldoutIntervals, fc::Forecaster{M,S,Nothing},
                      groups) where {M,S}
     c, mh = iv.holdout, minhistory(fc)
     n = nrows(only(groups)[2])
@@ -266,7 +270,7 @@ function _check_rows(iv::SplitConformal, fc::Forecaster{M,S,Nothing},
 end
 
 # Series with n <= mh are the point fit's to skip.
-function _check_rows(iv::SplitConformal, fc::Forecaster{M,S,Symbol},
+function _check_rows(iv::HoldoutIntervals, fc::Forecaster{M,S,Symbol},
                      groups) where {M,S}
     c, mh = iv.holdout, minhistory(fc)
     short = [(id, nrows(sub)) for (id, sub, _) in groups if mh < nrows(sub) < c + mh + 1]
@@ -298,7 +302,7 @@ function _cutoff_rows(c, usable)
 end
 
 _check_head(iv, fc, ::Recursive, usable, rs, cutoff) = nothing
-function _check_head(iv::SplitConformal, fc::Forecaster{M,S,Nothing}, s::Direct,
+function _check_head(iv::HoldoutIntervals, fc::Forecaster{M,S,Nothing}, s::Direct,
                      usable, rs, cutoff) where {M,S}
     c, mh, D = iv.holdout, minhistory(fc), s.max_horizon
     r = only(rs)
@@ -313,7 +317,7 @@ function _check_head(iv::SplitConformal, fc::Forecaster{M,S,Nothing}, s::Direct,
         "$(c + mh + D) rows."))
 end
 
-function _check_head(iv::SplitConformal, fc::Forecaster{M,S,Symbol}, s::Direct,
+function _check_head(iv::HoldoutIntervals, fc::Forecaster{M,S,Symbol}, s::Direct,
                      usable, rs, cutoff) where {M,S}
     c, mh, D = iv.holdout, minhistory(fc), s.max_horizon
     r = maximum(rs)
@@ -446,9 +450,10 @@ function _calibrate_chunk!(E, iv, fc, head, usable, step0s, exog, is, depth)
 end
 
 # One place for the head rule: fit, folds and tune.
-function _head_cutoff(iv::SplitConformal, fc::Forecaster, usable)
+function _head_cutoff(iv::HoldoutIntervals, fc::Forecaster, usable)
     cutoff, rs = _cutoff_rows(iv.holdout, usable)
     _check_head(iv, fc, fc.strategy, usable, rs, cutoff)
+    _check_phase_rows(iv, fc, usable, rs, cutoff)
     return cutoff, rs
 end
 
@@ -471,7 +476,7 @@ function _in_head(f, iv, fc, n, cutoff)
 end
 
 # Fit's row and transform checks, without a model fit.
-function _check_calibratable(iv::SplitConformal, fc::Forecaster, tbl)
+function _check_calibratable(iv::HoldoutIntervals, fc::Forecaster, tbl)
     groups = _series_groups(fc, tbl)
     _check_rows(iv, fc, groups)
     usable, _ = _prepare_all(fc, groups)
@@ -479,6 +484,7 @@ function _check_calibratable(iv::SplitConformal, fc::Forecaster, tbl)
     subs = Dict(g[1] => g[2] for g in groups)
     foreach(p -> _scan_exogenous(fc, p, subs[p.id], cols), usable)
     cutoff, rs = _head_cutoff(iv, fc, usable)
+    _scales(iv, fc, usable, rs)
     head_groups = _head_groups(fc, groups, usable, rs)
     _in_head(iv, fc, sum(g -> nrows(g[2]), head_groups), cutoff) do
         _prepare_all(fc, head_groups)
@@ -490,12 +496,13 @@ function _check_calibratable(iv::SplitConformal, fc::Forecaster, tbl)
 end
 
 # The head model and what the calibration origins need.
-function _fit_head(iv::SplitConformal, fc::Forecaster, groups)
+function _fit_head(iv::HoldoutIntervals, fc::Forecaster, groups)
     _check_rows(iv, fc, groups)
     usable, short = _prepare_all(fc, groups)
     _warn_short(fc, short)
     exog = _exogenous_history(fc, usable, groups)
     cutoff, rs = _head_cutoff(iv, fc, usable)
+    scales = _scales(iv, fc, usable, rs)
     head_groups = _head_groups(fc, groups, usable, rs)
     head_tbl = _vcat_frames([g[2] for g in head_groups])
     head_base = reduce(vcat, [g[3] for g in head_groups])
@@ -503,7 +510,7 @@ function _fit_head(iv::SplitConformal, fc::Forecaster, groups)
         _fit_point(fc, head_tbl, head_base)
     end
     step0s = [_step0(fc, p.tz, head.origin) for p in usable]
-    return head, usable, step0s, exog
+    return head, usable, step0s, exog, scales
 end
 
 """
@@ -515,41 +522,47 @@ row `i` the origin `i` rows into the holdout and column `j` step `j`; entries wi
 actual stay `NaN`. `states` are the full-history states the head forecasts from.
 `chunk` is the number of origins per `_forecast_states` call.
 """
-function _calibrate(iv::SplitConformal, fc::Forecaster, groups;
+function _calibrate(iv::HoldoutIntervals, fc::Forecaster, groups;
                     chunk::Integer=max(1, _CALIBRATION_STATES ÷ length(groups)))
     c = iv.holdout
-    head, usable, step0s, exog = _fit_head(iv, fc, groups)
+    head, usable, step0s, exog, scales = _fit_head(iv, fc, groups)
     depth = _depth(fc.strategy, fc.features, c)
     E = [fill(NaN, c, depth) for _ in usable]
     for lo in 1:chunk:c
         is = lo:min(lo + chunk - 1, c)
         _calibrate_chunk!(E, iv, fc, head, usable, step0s, exog, is, depth)
     end
-    return head, E, _published_states(usable, step0s)
+    return head, _scaled(iv, E, usable, scales), _published_states(usable, step0s)
 end
 
-_check_pairing(model, features, strategy, transform, ::SplitConformal) = nothing
-_require_intervals(::SplitConformal, who) = nothing
+_check_pairing(model, features, strategy, transform, ::HoldoutIntervals) = nothing
+_require_intervals(::HoldoutIntervals, who) = nothing
+
+# SplitConformal uses its errors as they are.
+_scales(::SplitConformal, fc, usable, rs) = nothing
+_scaled(::SplitConformal, E, usable, scales) = E
+_check_phase_rows(::SplitConformal, fc, usable, rs, cutoff) = nothing
+_check_fold_phase(::SplitConformal, fc, r, o, t_all) = nothing
 
 # The head publishes: no final fit on all rows.
-function _fit_spec(iv::SplitConformal, fc, tbl, base)
+function _fit_spec(iv::HoldoutIntervals, fc, tbl, base)
     head, E, states = _calibrate(iv, fc, _series_groups(fc, tbl, base))
     return FittedForecaster(fc, head.models, states, head.feature_names, E, head.origin)
 end
 
 # A fold needs the published head, not the triangle.
-function _fit_fold(iv::SplitConformal, fc, tbl, base)
+function _fit_fold(iv::HoldoutIntervals, fc, tbl, base)
     head, usable, step0s, _ = _fit_head(iv, fc, _series_groups(fc, tbl, base))
     return FittedForecaster(fc, head.models, _published_states(usable, step0s),
                             head.feature_names, Matrix{Float64}[], head.origin)
 end
 
-function _sample_matrices(iv::SplitConformal, f::FittedForecaster, preds)
+function _sample_matrices(iv::HoldoutIntervals, f::FittedForecaster, preds)
     E = getfield(f, :calibration)
     hmax = max(1, maximum(length, preds))
     depth = _depth(f.spec.strategy, f.spec.features, iv.holdout)
     hmax > depth && throw(ArgumentError(
-        _support_message(iv.holdout, hmax, depth, nothing, "forecast horizon")))
+        _support_message(iv.holdout, hmax, depth, nothing, "forecast horizon", string(iv))))
     K = iv.holdout - hmax + 1
     return Matrix{Float64}[preds[k] .+ transpose(E[k][1:K, 1:length(preds[k])])
                            for k in eachindex(preds)]
@@ -561,16 +574,16 @@ _features(f::FittedForecaster) = f.spec.features
 _features(fc::Forecaster) = fc.features
 
 # A new history leaves the errors on the old rows.
-_check_history(iv::SplitConformal, f) = throw(ArgumentError(
+_check_history(iv::HoldoutIntervals, f) = throw(ArgumentError(
     "intervals=$iv cannot be used with `with_history`: its errors measure the head " *
     "model on the holdout of the data it was fitted on, which a new history does not " *
     "change. Refit with `fit(f.spec, data)`."))
 
 # Direct's own horizon check goes first, so its text stands.
-function _check_support(iv::SplitConformal, f, lv, h, who)
+function _check_support(iv::HoldoutIntervals, f, lv, h, who)
     _check_horizon(f, h)
     depth = _depth(_strategy(f), _features(f), iv.holdout)
-    msg = _support_message(iv.holdout, h, depth, lv, who)
+    msg = _support_message(iv.holdout, h, depth, lv, who, string(iv))
     msg === nothing || throw(ArgumentError(msg))
     return nothing
 end
@@ -586,12 +599,12 @@ _fold_use(::Recursive, c, mh, o) = ""
 _fold_use(::Direct, c, mh, o) = o - c - mh >= 1 ? " use Direct($(o - c - mh))," : ""
 
 # Fold 1 is the smallest, so it fails first.
-function _check_fold_rows(iv::SplitConformal, fc::Forecaster{M,S,Nothing}, origins,
+function _check_fold_rows(iv::HoldoutIntervals, fc::Forecaster{M,S,Nothing}, origins,
                           t_all) where {M,S}
     c, mh, st = iv.holdout, minhistory(fc), fc.strategy
     o = Int(first(origins))
     need = c + mh + _fold_extra(st)
-    o >= need && return nothing
+    o >= need && return _check_fold_phase(iv, fc, o - c, o, t_all)
     with, detail = _fold_who(st, c, mh)
     low = o - mh - _fold_extra(st)
     lower = low >= 9 ? " lower holdout to $low or less," : ""
@@ -602,7 +615,7 @@ function _check_fold_rows(iv::SplitConformal, fc::Forecaster{M,S,Nothing}, origi
 end
 
 # Series with n <= mh are the point fit's to skip.
-function _fold_train_rows(iv::SplitConformal, fc::Forecaster{M,S,Symbol}, groups, cut,
+function _fold_train_rows(iv::HoldoutIntervals, fc::Forecaster{M,S,Symbol}, groups, cut,
                           train_rows, k, origin) where {M,S}
     c, mh = iv.holdout, minhistory(fc)
     need = c + mh + 1

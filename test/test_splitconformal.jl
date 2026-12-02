@@ -3008,3 +3008,25 @@ end
                     freq=Month(1), intervals=SplitConformal(holdout=60))
     @test occursin("intervals=SplitConformal(holdout=60)", sprint(show, fc))
 end
+
+@testset "holdout interval hooks" begin
+    C = MachineLearningForecast
+    iv = C.SplitConformal(holdout=12)
+    @test iv isa C.HoldoutIntervals
+    E = [fill(1.0, 12, 3)]
+    @test C._scaled(iv, E, nothing, nothing) === E
+    @test C._scales(iv, nothing, nothing, nothing) === nothing
+    @test C._check_phase_rows(iv, nothing, nothing, nothing, nothing) === nothing
+    @test C._check_fold_phase(iv, nothing, 5, 20, nothing) === nothing
+    m = C._support_message
+    @test m(40, 12, 32, [95.0], "forecast horizon", "X(holdout=40)") ==
+          replace(m(40, 12, 32, [95.0], "forecast horizon"),
+                  "SplitConformal(holdout=40)" => "X(holdout=40)")
+    @test m(9, 5, 1, nothing, "backtest horizon", "X(holdout=9)") ==
+          replace(m(9, 5, 1, nothing, "backtest horizon"),
+                  "SplitConformal(holdout=9)" => "X(holdout=9)")
+    t = collect(Date(2020, 1, 1):Day(1):Date(2020, 3, 10))
+    fc = Forecaster(TestModels.MeanModel(); features=FeatureSet(Lag(1)), freq=Day(1))
+    out = C._fit_head(iv, fc, C._series_groups(fc, (ds=t, y=collect(1.0:70.0))))
+    @test length(out) == 5 && out[5] === nothing
+end
