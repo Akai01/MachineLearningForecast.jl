@@ -188,17 +188,17 @@ errors
 
 `Deseasonalize(m)` is the classical multiplicative adjustment, applied only when the series
 passes a test for a season. The test comes first. The series needs ``T \ge 3m`` values, and
-with ``r_k`` the sample autocorrelation at lag ``k``,
+with ``\mathrm{acf}_k`` the sample autocorrelation at lag ``k``,
 
 ```math
-r_k = \frac{\sum_{t=k+1}^{T} (y_t - \bar y)(y_{t-k} - \bar y)}{\sum_{t=1}^{T} (y_t - \bar y)^2},
+\mathrm{acf}_k = \frac{\sum_{t=k+1}^{T} (y_t - \bar y)(y_{t-k} - \bar y)}{\sum_{t=1}^{T} (y_t - \bar y)^2},
 \qquad
-|r_m| > 1.645 \sqrt{\frac{1 + 2\sum_{k=1}^{m-1} r_k^2}{T}}.
+|\mathrm{acf}_m| > 1.645 \sqrt{\frac{1 + 2\sum_{k=1}^{m-1} \mathrm{acf}_k^2}{T}}.
 ```
 
-The right side is 1.645 times the large-sample standard error of ``r_m`` from Bartlett's
+The right side is 1.645 times the large-sample standard error of ``\mathrm{acf}_m`` from Bartlett's
 formula. That formula holds under the null that the autocorrelations beyond lag ``m - 1``
-are zero, so the series is called seasonal when ``r_m`` is too large for that null at the
+are zero, so the series is called seasonal when ``\mathrm{acf}_m`` is too large for that null at the
 two-sided 90% level. This is the seasonality test of the M4 competition benchmarks. If the
 test fails, the transform is the identity and its indices are all 1. If it passes, the seasonal
 indices are built from a centred moving average (Hyndman and Athanasopoulos 2021, section 3.4,
@@ -231,7 +231,7 @@ length. The adjustment divides, so it needs positive values, but only when it is
 **Check it.** The first block writes the test from the formula and compares its decision with
 the package's, for four series of 72 values and period 12. Two of them sit just either side
 of the bound: a sine of amplitude 2.5 (`above`) or 2.2 (`below`) plus pseudo-noise of
-amplitude 2. The block prints ``r_{12}``, the bound and their ratio, asserts that the ratios
+amplitude 2. The block prints ``\mathrm{acf}_{12}``, the bound and their ratio, asserts that the ratios
 are within about 10% of 1 and that the package adjusts `above` and not `below`, and
 that the decision for `above` flips if the constant 1.645 is replaced by 1.96. So the
 constant is pinned to a narrow range, not just to "large against small".
@@ -239,13 +239,13 @@ constant is pinned to a narrow range, not just to "large against small".
 ```@example trans
 acf(x, k) = (d = x .- mean(x); sum(d[(k + 1):end] .* d[1:(end - k)]) / sum(d .^ 2))
 
-function r_and_bound(x, m; crit = 1.645)
+function acf_and_bound(x, m; crit = 1.645)
     bound = crit * sqrt((1 + 2 * sum(acf(x, k)^2 for k in 1:(m - 1))) / length(x))
     return abs(acf(x, m)), bound
 end
 function seasonal_hand(x, m; crit = 1.645)
-    r, bound = r_and_bound(x, m; crit)
-    return length(x) >= 3m && r > bound
+    ac, bound = acf_and_bound(x, m; crit)
+    return length(x) >= 3m && ac > bound
 end
 adjusted(x, m) = !all(isone, fit_transform(Deseasonalize(m), x)[2].index)
 
@@ -255,31 +255,31 @@ series = (strong = sine, above = mix(2.5, 72), below = mix(2.2, 72),
           noise = [20 + sin(i^2) for i in 1:72])
 
 rows = map(collect(pairs(series))) do (name, x)
-    r, bound = r_and_bound(x, 12)
+    ac, bound = acf_and_bound(x, 12)
     @assert seasonal_hand(x, 12) == adjusted(x, 12)
-    (series = name, r_12 = round(r; digits = 3), bound = round(bound; digits = 3),
-     ratio = round(r / bound; digits = 2), adjusted = adjusted(x, 12) ? "yes" : "no")
+    (series = name, acf_12 = round(ac; digits = 3), bound = round(bound; digits = 3),
+     ratio = round(ac / bound; digits = 2), adjusted = adjusted(x, 12) ? "yes" : "no")
 end
-ratio(x) = (rb = r_and_bound(x, 12); rb[1] / rb[2])
+ratio(x) = (rb = acf_and_bound(x, 12); rb[1] / rb[2])
 @assert 1.0 < ratio(series.above) < 1.1 && 0.9 < ratio(series.below) < 1.0
-@assert [r.adjusted for r in rows] == ["yes", "yes", "no", "no"]
+@assert [row.adjusted for row in rows] == ["yes", "yes", "no", "no"]
 @assert !seasonal_hand(series.above, 12; crit = 1.96)       # 1.96 would not adjust it
 rows
 ```
 
 The second block is the rule ``T \ge 3m``. A series with one spike per year has an
-``r_{12}`` that passes the test already at ``T = 35``, one row short of ``3m = 36``. The package
+``\mathrm{acf}_{12}`` that passes the test already at ``T = 35``, one row short of ``3m = 36``. The package
 leaves it unadjusted at 35 rows and adjusts the same kind of series at 36.
 
 ```@example trans
 spike(n) = [10 + 5 * (mod(i, 12) == 0) + 0.3sin(i^2) for i in 1:n]
 for n in (35, 36)
-    r, bound = r_and_bound(spike(n), 12)
-    @assert r > bound                         # the test alone is passed at both lengths
+    ac, bound = acf_and_bound(spike(n), 12)
+    @assert ac > bound                         # the test alone is passed at both lengths
 end
 @assert !adjusted(spike(35), 12) && adjusted(spike(36), 12)
-[(rows = n, r_12 = round(r_and_bound(spike(n), 12)[1]; digits = 2),
-  bound = round(r_and_bound(spike(n), 12)[2]; digits = 2),
+[(rows = n, acf_12 = round(acf_and_bound(spike(n), 12)[1]; digits = 2),
+  bound = round(acf_and_bound(spike(n), 12)[2]; digits = 2),
   adjusted = adjusted(spike(n), 12) ? "yes" : "no") for n in (35, 36)]
 ```
 

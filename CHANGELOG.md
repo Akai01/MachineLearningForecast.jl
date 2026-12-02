@@ -279,6 +279,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "How the training frame is built" of `methods/strategies.md` (one global model on a panel,
   `Recency`, `EqualPerSeries`, the weight of a `Direct` pair, `max_rows`), with checks the
   docs build runs.
+- Documentation: the mathematics of the interval methods and the scores of samples
+  (`methods/conformal.md`: the type 6 quantile rule, split conformal with its errors, samples
+  and `need(L)`, Conformal Seasonal Pools as five steps with formulas, what each method does not
+  promise, and `crps`, `fair_crps`, `pinball_loss`, `Coverage` and `IntervalWidth`), with checks
+  the docs build runs.
 
 ### Changed
 
@@ -579,6 +584,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Documentation: the comparison of `Recursive` and `Direct` moved from "Leakage and
   conventions" to `methods/strategies.md`; the section "Choosing a strategy" keeps three lines
   and a link.
+- Documentation: the sections "How the method works", "What is not promised" (Conformal
+  Seasonal Pools) and "What `SplitConformal` does not promise" moved from "Probabilistic
+  forecasts" to `methods/conformal.md`, which gives the formulas and the finite-sample
+  guarantee of the literature with its exchangeability condition; the page keeps a short
+  summary and a link for each. The simulation results of the `SplitConformal` limits stay
+  in its docstring, and the page keeps the results about a refit on all rows.
 
 ### Removed
 

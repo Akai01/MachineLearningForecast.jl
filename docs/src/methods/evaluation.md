@@ -8,14 +8,16 @@ errors into one number. The symbols are those of the [notation](index.md#Notatio
 additions listed below. The
 sources are Hyndman and Athanasopoulos (2021), called FPP3 below, and Hyndman and Koehler
 (2006), both listed under [References](../references.md). The scores of interval forecasts
-(`crps`, `pinball_loss`, `Coverage`) are not on this page; the
-[probabilistic page](../probabilistic.md) has them.
+(`crps`, `fair_crps`, `pinball_loss`, `Coverage`, `IntervalWidth`) are not on this page; the
+[conformal page](@ref sample-scores) writes them down.
 
 Every metric compares the forecast with the actual on the original scale of the target: the
 transform is undone before a metric sees the forecasts. A fold has an origin ``T``. The
-transform, the features and the model are fitted on the rows up to ``T``, the forecaster
-forecasts the `horizon` rows after it, and the scored points are the rows ``T+1, \dots,
-T+\text{horizon}`` for which an actual exists. The error of step ``h`` is ``e_{T+h} = y_{T+h} - \hat
+transform, the features and the model are fitted on the rows up to ``T`` (a forecaster with
+`SplitConformal` fits its model on the rows up to ``T - c`` only, see
+[split conformal](@ref split-conformal-errors)), the forecaster forecasts the `horizon` rows
+after it, and the scored points are the rows ``T+1, \dots, T+\text{horizon}`` for which an
+actual exists. The error of step ``h`` is ``e_{T+h} = y_{T+h} - \hat
 y_{T+h \mid T}``. In the formulas below, "mean" is the mean over the scored points. The page
 adds these symbols:
 

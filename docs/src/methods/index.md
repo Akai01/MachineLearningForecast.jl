@@ -21,6 +21,10 @@ The pages of the section so far:
 - [Metrics and backtest](evaluation.md): the error measures and why `smape` is discouraged,
   the scaled errors, the folds of `initial` and `windows`, and how the errors of a panel and
   of the folds become one number.
+- [Conformal methods and scores](conformal.md): the quantile rule of the intervals, split
+  conformal and Conformal Seasonal Pools step by step, what each does not promise, and the
+  scores of sampled forecasts (`crps`, `fair_crps`, `pinball_loss`, `Coverage`,
+  `IntervalWidth`).
 
 ## Notation
 
@@ -38,7 +42,7 @@ The pages of the section so far:
 | ``n`` | the step index of a row, used only by `Fourier`: 0 at the first transformed training timestamp, in a panel at that of the earliest usable series; `with_history` keeps this origin, so a new history need not start at 0 | `ctx.step` |
 | ``c``, ``K`` | the `holdout` of `SplitConformal`; ``K = c - h + 1`` error paths for a call of horizon ``h``, the same ``K`` at every step ``1, \dots, h`` | `SplitConformal.holdout` |
 | ``L`` | the interval level, a percentage in ``(1, 100)`` | `levels` |
-| ``B``, ``\rho``, ``\lambda``, ``w_h`` | the number of draws; the calibration share; the recency rate; the mixture weight of a Conformal Seasonal Pool | `PoolIntervals` fields |
+| ``B``, ``\rho``, ``\lambda``, ``w_h`` | the number of draws; the calibration share; the recency rate; the mixture weight of a Conformal Seasonal Pool. ``B`` is also the number of samples of a step in general, which is ``K`` for `SplitConformal` | `PoolIntervals` fields |
 | ``\tau`` | the halflife of `Recency` | `Recency.halflife` |
 
 ## Two rules about the past

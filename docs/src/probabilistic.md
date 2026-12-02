@@ -1,8 +1,9 @@
 # Probabilistic forecasts
 
 This page shows how to get prediction intervals and predictive samples from
-[`SplitConformal`](@ref) and [`ConformalSeasonalPool`](@ref), how the methods work, and how
-to score the result. It marks our own choices as ours. The code blocks are plain Julia and
+[`SplitConformal`](@ref) and [`ConformalSeasonalPool`](@ref), and how to score the result.
+It marks our own choices as ours. The formulas of the methods, the limits and the scores are
+on [the conformal page](methods/conformal.md). The code blocks are plain Julia and
 are not run when the documentation is built, except in [Intervals for any model](@ref),
 where all but one are run. Their output was produced with Julia 1.12.5, and the random draws
 can differ on other Julia versions (see [The draws and the random generator](@ref)).
@@ -105,7 +106,7 @@ the coverage of one fit is random given its calibration set, with a standard dev
 falls slowly with `K` (our computation, printed below the table):
 
 ```@example sc
-need(L) = round(Int, 2 / (1 - L / 100)) - 1    # exact for 80, 90 and 95
+need(L) = cld(200, 100 - L) - 1
 
 println("rows needed:    80 %  90 %  95 %")
 for h in (1, 12, 24)
@@ -290,8 +291,8 @@ In our simulations the intervals under the two strategies covered alike (within 
 a short-memory series for trees and a correctly specified linear model; a linear model that
 cannot represent the season covered better under `Direct` (0.935 against 0.903 at 12
 steps). On a random walk a `Direct` head covered 0 to 7 points less at 12 steps. `fit`
-under `Recursive` costs about `holdout^2 / 2` predict rows per series; under `Direct` the
-cost does not grow with `holdout`.
+under `Recursive` costs about `holdout^2 / 2` predict rows per series; under `Direct(D)`
+about `holdout * D`, which is linear in `holdout`.
 
 ### A target transform
 
@@ -483,60 +484,14 @@ are also in the docstring of [`SplitConformal`](@ref).
 
 ### What `SplitConformal` does not promise
 
-The method has no coverage guarantee. The intervals are empirical prediction intervals, the
-family introduced by Williams and Goodman (1971) and analysed by Lee and Scholtes (2014):
-per step, the central `L` % range of past out-of-sample errors. Ours differs from both. The
-errors come from one head model fitted without the last `holdout` rows, not from a model
-refitted at every origin, and they are signed. The quantile is Hyndman and Fan (1996) type
-6, which is our choice.
-
-Coverage is about `L` when the calibration errors and the error of the published forecast
-are exchangeable and come from one model (as here, the head): for example one step ahead
-from a well specified model with independent shocks on a long series (the split conformal
-setting of Lei et al. 2018). Time series are in general not exchangeable. Theory for
-overlapping scores exists only as asymptotic results (Lee and Scholtes 2014; Chernozhukov,
-Wüthrich and Zhu 2018), and none gives a finite-sample guarantee for a head model. The
-samples are the atoms of the split conformal predictive distribution of Vovk et al. (2020);
-pairing the errors of a step into paths is our design. Measure coverage by step with
-`backtest`.
-
-Every number below is from our simulations: known generating processes, `n` = 240 and 400,
-200 replications per cell (960 for the seasonal error scale). There is no real-data check,
-and no comparison with CSP.
-
-- On a short-memory series (AR(0.5) errors) with at least 100 errors, the 95 % interval one
-  step ahead covered 0.94 to 0.95 for gradient-boosted trees, single trees and a correctly
-  specified linear model; 80 % intervals covered 0.79 to 0.81. A linear model that cannot
-  represent the season (its feature set had the month as one number) covered 0.96 and 0.82.
-  At 12 steps coverage at 95 % was 0.93 to 0.96 for the same models. A linear model
-  that cannot represent the season covered 0.90 at 12 steps, with a wide spread between
-  fits.
-- A random walk or a trend without a transform breaks a tree (see
-  [A target transform](@ref)).
-- At long horizons coverage falls short for persistent series. For a fitted linear model on
-  a random walk with drift, 95 % coverage at 12 steps was 0.80 to 0.84 for `K` = 40 to 52,
-  0.86 at 80, 0.82 to 0.85 at 109 and 0.88 at 160 to 172: a shortfall of about
-  `0.5 (h - 1) / K` (our own fit) up to `K` = 50, and about twice that at `K` of 100 or
-  more. For AR(0.9), 0.83 to 0.89 at `K` = 40, 0.88 to 0.92 at 80, 0.92 to 0.94 at 160.
-  There is no warning at run time.
-- An error scale that depends on the season gave 95 % coverage between 0.89 and 0.995
-  by calendar month while the average was 0.95 (80 %: 0.68 to 0.94).
-- A level shift in the holdout reduced 80 % coverage to 0.57 to 0.69 and 95 % coverage to
-  0.88 to 0.93 at 3 and 12 steps.
-- Panels: with the common cutoff, coverage by series was within about 1 point of the
-  aligned case when the series ends differed by up to 24 steps with `holdout` 60 and 120
-  (trees). Larger spreads were not tested.
-- `fit` with `holdout = 100` on 100 series of 300 rows took about 0.4 to 0.8 s under
-  `Recursive` (0.06 to 0.1 s without intervals) and stayed under 0.9 GB; the cost grows
-  like `holdout^2` (1.8 to 3.5 s at 200). These times come from a shared two-core machine,
-  not a promise.
-
-A type that publishes a refit on all rows, instead of the head, is not built, because our
-simulations gave no clear case for it. On short-memory series it changed nothing for linear
-models, and for trees at one step it gave about 5 % better interval scores and about 13 %
-lower mean squared error. On AR(0.9) at 12 steps the refit was worse (coverage 0.9 to 2.4
-points lower, interval score 5 to 13 % higher), and on trending or shifted series its
-coverage was mixed. It is a possible later type.
+The method has no coverage guarantee. Coverage is about `L` only when the calibration errors
+and the error of the published forecast are exchangeable, for example one step ahead from a
+well specified model with independent shocks on a long series. Time series are in general
+not exchangeable, and none of the known results gives a finite-sample guarantee for a head
+model. A trend, a level shift, a persistent series at long horizons and a season-dependent
+error scale are the known failures, and none gives a warning at run time. Measure coverage
+by step with `backtest`. The literature's guarantee, why it does not carry over and the
+limits are under [What the split conformal intervals do not guarantee](@ref sc-limits).
 
 ## A worked example
 
@@ -600,40 +555,14 @@ only show how the calls fit together.
 
 ## How the method works
 
-For one series `y[1:T]`, season length `m`, and each horizon `h = 1, ..., H`, CSP draws
-`B` values (`samples`, 100 by default) from a mixture of two pools. The steps follow
-Algorithm 1 of the paper.
-
-1. **The centre.** `mu_h` is the seasonal naive forecast, `y[T + h - m * ceil(h / m)]`:
-   the latest value at the same position in the season.
-2. **The residual pool `R`.** The signed seasonal differences `y[t] - y[t - m]` over the
-   last `calibration` share (0.5) of the series, `t > m`. With 96 values and the default
-   share, `R` holds 48 differences. Signed means a difference keeps its sign, so the pool
-   can be asymmetric. It is one pool for all horizons.
-3. **The seasonal pool `S_h`.** The past values at the same position in the season as
-   `T + h`, weighted by recency: the value at time `t` has weight `exp(-recency * (T - t))`
-   with `recency = 0.01`.
-4. **The mixture weight `w_h`.** With the default
-   [`MachineLearningForecast.AdaptiveWeight`](@ref): 0 when `m = 1` (no seasonality),
-   0.3 when `S_h` holds one or two values, 0.5 from three on.
-5. **Each draw.** Draw `u` uniformly from (0, 1). If `u < w_h`, take a weighted draw from
-   `S_h`. Otherwise take `mu_h + r` with `r` drawn uniformly from `R`. Repeat `B` times.
-
-The newest value of `S_h` is the centre itself, so a share of the draws equals `y_hat`
-exactly. The intervals are read from the `B` draws of each step (see
-[Levels and columns](@ref)).
-
-Some choices are ours, because the paper leaves them open:
-
-- **The unit of `recency`.** We count `T - t` in time steps of `freq`, so the weights
-  fall by `exp(-recency * m)` per season (0.887 per season for `m = 12`). The paper gives
-  the rate "in normalized time-index units" (p. 13), which is ambiguous. Per step is our
-  reading. `recency = 0` weighs the pool equally.
-- **The sample quantile.** See the next section.
-- **The random generator and how series use it.** See [The draws and the random
-  generator](@ref).
-
-The paper's own choices are the defaults.
+For one series, season length `m` and each step, CSP draws `samples` values (100 by default)
+from a mixture of two pools: the seasonal pool, the past values at the same position in the
+season with the recent ones more likely, and the residual pool, the seasonal differences of
+the last `calibration` share of the series added to the seasonal naive forecast. The mixture
+weight, the recency rate and the calibration share are the paper's defaults, and the choices
+that are ours (the unit of `recency`, the quantile, the generator) are marked as ours. The
+five steps and their formulas are under [Conformal Seasonal Pools](@ref csp-algorithm). The
+intervals are read from the draws as described in [Levels and columns](@ref).
 
 ## Levels and columns
 
@@ -653,13 +582,11 @@ underscore: `99.5` gives `lo_99_5` and `hi_99_5`. A Float32 level counts as it p
 (`Float32(99.9)` is 99.9). A level that would give the name of an existing column (for
 example a time column called `lo_95`) is an error.
 
-The interval is the central one: the sample quantiles of the step's `B` draws at
-`(100 - L) / 200` and `(100 + L) / 200`. The quantile is Hyndman & Fan (1996) type 6, which
-is our choice (the paper names none). Type 6 puts the `k`-th smallest of `B` draws at
-probability `k / (B + 1)`, so, for draws without ties, a new draw from the same
-distribution falls below it with that probability on average. For 100 draws and `L = 95`
-the bounds are at positions 2.525 and 98.475 of the sorted draws. A level above
-`100 (B - 1) / (B + 1)`, about 98 for 100 draws, gives the smallest and largest draw:
+The interval is the central one: the type 6 sample quantiles of the step's `B` draws at
+`(100 - L) / 200` and `(100 + L) / 200`, which is our choice (the paper names none). The
+rule, the positions for 100 draws and the level above which the interval is the smallest
+and largest draw are under [Reading an interval from samples](@ref interval-quantile). For
+a level of 99 with 100 draws the interval is the range of the draws:
 
 ```julia
 f84 = fit(csp, (ds = t[1:84], y = y[1:84]))
@@ -869,29 +796,10 @@ what to change; for any other model use [`SplitConformal`](@ref).
 
 The method has no coverage guarantee. Its residual pool is motivated by split-conformal
 calibration (Papadopoulos et al. 2002), whose finite-sample guarantee needs exchangeable
-data; serially dependent or non-stationary series are not. The paper makes no formal
-coverage claim, for the residual pool alone or for the mixture, and reports coverage as an
-empirical property: a mean of 0.89 at the nominal 0.95 on its benchmark (Table 1, p. 7).
-That is the paper's result on its data, not ours.
-
-Other limits:
-
-- The residual pool is uniform over the calibration window and is not scaled by the
-  series, so the intervals may be too wide or too narrow where the spread changes. The
-  paper names scale normalisation as an untested extension (p. 12).
-- The draws at steps `h` and `h + m` come from the same distribution, so the intervals
-  repeat with the season and do not widen with the horizon. The error of a seasonal naive
-  forecast usually grows with each season ahead (for a seasonal random walk, `k` seasons
-  ahead it is a sum of `k` seasonal differences), so beyond the first season the intervals
-  can be too narrow. With `FixedWeight(0.0)` the 95 % interval of the example series has the
-  same width, about 3.5, at each of 24 steps (2000 draws).
-- The seasonal pool holds old values. On a trending series such as the example it pulls
-  draws toward past levels and widens the interval: about 20 with the default weight,
-  against about 3.5 with `FixedWeight(0.0)` (2000 draws). Whether that is right for your
-  series is for a backtest to show.
-- The draws are not paths (see above).
-- The recency rate, the calibration share and the number of draws are the paper's values,
-  and it ran no sensitivity analysis for them (p. 12). The weights were fixed before it
-  saw test scores and not tuned per dataset (p. 13).
-- Coverage and sharpness depend on the series. Measure coverage on your data with
-  `Coverage(95)` in a `backtest`, over many origins and series, and with several seeds.
+data; serially dependent or non-stationary series are not. The paper reports coverage as an
+empirical property (a mean of 0.89 at the nominal 0.95 on its benchmark), and that is its
+result on its data, not ours. The residual pool is not scaled by the series, the intervals
+repeat with the season and do not widen with the horizon, the seasonal pool holds old
+values, and the draws are not paths. Measure coverage on your data with `Coverage(95)` in a
+`backtest`. The full list of limits is under
+[What Conformal Seasonal Pools do not promise](@ref csp-limits).
