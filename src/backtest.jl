@@ -322,7 +322,9 @@ function _backtest_spec(fc::Forecaster{M,S,Nothing}, tbl, horizon, scheme, metri
     need_S = _wants_samples(lv, metrics)
     for (k, o) in enumerate(origins)
         sub = row_subset(tbl, 1:o)
-        fitted = need_S ? fit(fc, sub) : _fit_fold(fc.intervals, fc, sub, 1:o)
+        fitted = _in_fold(k, t_all[o]) do
+            need_S ? fit(fc, sub) : _fit_fold(fc.intervals, fc, sub, 1:o)
+        end
         nd = isempty(exogcols) ? nothing :
              row_subset(tbl[Tuple([fc.time; exogcols])], (o + 1):(o + horizon))
         fcast, draws = need_S ?

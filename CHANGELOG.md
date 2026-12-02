@@ -625,6 +625,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `backtest` named the fold only for some refusals. An `ArgumentError` raised while fitting
+  a fold (such as a phase with a zero scale under `SeasonalConformal`) now starts with
+  `backtest fold k (origin ...):`, for a single series and a panel, with and without
+  `levels`.
 - A candidate from a user-defined `TuningStrategy`'s `ask!` with the key `:mean_score`,
   `:std_score` or `:error` crashed `tune` with "duplicate field name in NamedTuple" after
   the search; it is now recorded as failed, like any other unknown key.

@@ -3380,4 +3380,268 @@ end
                      "8, 15, ... of the series, the first at 2020-01-01) has 0.0 against" fit(
             pfc(dtree(), sev(c, m)), closed)
     end
+
+    # Series start and end on other days; b ends earlier.
+    function ragged(spans...)
+        noise = Dict(k => randn(StableRNG(k), 400) for k in eachindex(spans))
+        sd = [fill(0.5, 6); 4.0]
+        ids, ds, y = String[], Date[], Float64[]
+        for (k, (id, r)) in enumerate(spans), t in r
+            push!(ids, id); push!(ds, Date(2020, 1, 1) + Day(t - 1))
+            push!(y, 50k + 3 * sin(2π * t / 7) + sd[mod1(t, 7)] * noise[k][t])
+        end
+        return (unique_id=ids, ds=ds, y=y)
+    end
+
+    @testset "backtest: each fold recomputes the scale from its own rows" begin
+        n, h, c, m, W = 300, 7, 60, 7, 3
+        d = seasonal_data(n)
+        feats = FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek))
+        cols = (:y_hat, :lo_80, :hi_80)
+        for model in (dtree(), EvoTreeRegressor(nrounds=5))
+            fc = mk(model, sev(c, m); feats)
+            r = backtest(fc, d; horizon=h, windows=W, levels=(80,),
+                         metrics=(mae, crps, Coverage(80), IntervalWidth(80)))
+            fits = Vector{Any}(undef, W)
+            for k in 1:W
+                o = n - h * (W - k + 1)
+                f = fits[k] = fit(fc, (ds=d.ds[1:o], y=d.y[1:o]))
+                # Scales come from this fold's own rows.
+                sp = fit(mk(model, siv(c); feats), (ds=d.ds[1:o], y=d.y[1:o]))
+                check_triangle(triangle(f)[1], triangle(sp)[1], d.y[1:o], m, c, o - c)
+                fo = forecast(f, h; levels=(80,))
+                sel = r.forecasts.fold .== k
+                for col in cols
+                    @test r.forecasts[col][sel] == fo[col]
+                end
+            end
+            # The scales move between folds.
+            o1, o2 = n - h * W, n - h * (W - 1)
+            @test phase_means(d.y, m, o1 - c) != phase_means(d.y, m, o2 - c)
+            rs = backtest(mk(model, siv(c); feats), d; horizon=h, windows=W, levels=(80,))
+            @test r.forecasts.y_hat == rs.forecasts.y_hat
+            @test r.forecasts.lo_80 != rs.forecasts.lo_80
+            # The scores equal those of the fold's samples.
+            for k in 1:W
+                o = n - h * (W - k + 1)
+                _, dr = C._forecast_samples(fits[k], [h], nothing)
+                truth = r.forecasts.y[r.forecasts.fold .== k]
+                val(name) = only(r.scores.value[(r.scores.fold .== k) .&
+                                                (r.scores.metric .== name)])
+                @test val(:coverage_80) == Coverage(80)(truth, only(dr))
+                @test val(:interval_width_80) == IntervalWidth(80)(truth, only(dr))
+            end
+            # Rows after an origin never reach its fold.
+            for k in 1:(W - 1)
+                ok = n - h * (W - k + 1)
+                y2 = copy(d.y)
+                y2[(ok + 1):end] .+= 25.0
+                r2 = backtest(fc, (ds=d.ds, y=y2); horizon=h, windows=W, levels=(80,))
+                for j in 1:k
+                    sel = r.forecasts.fold .== j
+                    for col in cols
+                        @test r2.forecasts[col][sel] == r.forecasts[col][sel]
+                    end
+                end
+                @test r2.forecasts.lo_80[r.forecasts.fold .== k + 1] !=
+                      r.forecasts.lo_80[r.forecasts.fold .== k + 1]
+            end
+        end
+    end
+
+    @testset "period = 1 backtests like SplitConformal" begin
+        n, h, c = 300, 7, 60
+        d = seasonal_data(n)
+        feats = FeatureSet(Lag(1), Lag(7))
+        pd = ragged("a" => 1:300, "b" => 41:290)
+        for (model, strat) in ((dtree(), Recursive()), (dtree(), Direct(7)),
+                               (EvoTreeRegressor(nrounds=5), Recursive()))
+            kw = (horizon=h, windows=2, levels=(80,), metrics=(mae, crps, Coverage(80)))
+            a = backtest(mk(model, sev(c, 1); feats, strat), d; kw...)
+            b = backtest(mk(model, siv(c); feats, strat), d; kw...)
+            @test isequal(a.forecasts, b.forecasts) && isequal(a.scores, b.scores)
+            pa = backtest(mk(model, sev(c, 1); feats, strat, id=:unique_id), pd; kw...)
+            pb = backtest(mk(model, siv(c); feats, strat, id=:unique_id), pd; kw...)
+            @test isequal(pa.forecasts, pb.forecasts) && isequal(pa.scores, pb.scores)
+            # Point-only folds fit the head alone.
+            @test isequal(backtest(mk(model, sev(c, 1); feats, strat), d; horizon=h,
+                                   windows=2).forecasts,
+                          backtest(mk(model, siv(c); feats, strat), d; horizon=h,
+                                   windows=2).forecasts)
+        end
+    end
+
+    @testset "backtest refusals name the fold" begin
+        FIT = TestModels.FIT_COUNT
+        d = seasonal_data(300)
+        msg = "backtest fold 1 (origin 2020-07-18): intervals=SeasonalConformal(" *
+                   "holdout=60, period=7) needs 147 rows before its holdout (20 " *
+                   "seasonal differences in each of 7 phases), but the fold trains on " *
+                   "200, 140 before the holdout. Move the first fold later (raise " *
+                   "initial, or reduce windows, step or horizon), lower holdout to 53 " *
+                   "or less, or use SplitConformal(holdout=60), which needs no scale."
+        for model in (dtree(), EvoTreeRegressor(nrounds=5), TestModels.CountFit())
+            fc = mk(model, sev(60, 7))
+            # Refused before any fit, with or without levels.
+            FIT[] = 0
+            @test_throws msg backtest(fc, d; horizon=7, initial=200, step=7)
+            @test_throws msg backtest(fc, d; horizon=7, initial=200, step=7,
+                                         levels=(80,))
+            @test_throws msg backtest(fc, d; horizon=7, initial=200, step=7,
+                                         metrics=(mae, crps))
+            @test FIT[] == 0
+        end
+        # 207 rows leave 147 before the holdout, the minimum.
+        fc = mk(dtree(), sev(60, 7))
+        @test_throws "but the fold trains on 206, 146 before the holdout." backtest(
+            fc, d; horizon=7, initial=206, step=7)
+        @test maximum(backtest(fc, d; horizon=7, initial=207, step=7).forecasts.fold) == 13
+        @test backtest(fc, d; horizon=7, initial=207, step=7, levels=(80,)) isa BacktestResult
+        # With windows, fold 1 starts at row 131 of 145.
+        @test_throws "backtest fold 1 (origin 2020-05-10): intervals=SeasonalConformal(" *
+                     "holdout=60, period=7) needs 147 rows before its holdout (20 " *
+                     "seasonal differences in each of 7 phases), but the fold trains on " *
+                     "131, 71 before the holdout. Move the first fold later (raise " *
+                     "initial, or reduce windows, step or horizon), or use " *
+                     "SplitConformal(holdout=60), which needs no scale." backtest(fc, seasonal_data(145); horizon=7, windows=2,
+                                       levels=(80,))
+        # A phase that never moves in fold 1's rows is refused.
+        flat = seasonal_data(300)
+        flat.y[1:219] .= [mod1(t, 7) == 1 ? 7.0 : y for (t, y) in zip(1:219, flat.y[1:219])]
+        top = maximum(phase_means(flat.y, 7, 219))
+        zmsg(who) = "backtest fold 1 (origin 2020-10-05): $(who)intervals=" *
+                    "SeasonalConformal(holdout=60, period=7) divides the errors by the " *
+                    "mean absolute seasonal difference |y[t] - y[t - 7]| of each phase, " *
+                    "but phase 1 (rows 1, 8, 15, ... of the series, the first at " *
+                    "2020-01-01) has 0.0 against $top in the largest phase, so it " *
+                    "cannot be a divisor. A constant or nearly constant phase (a closed " *
+                    "day, intermittent demand) needs SplitConformal(holdout=60), which " *
+                    "uses no scale."
+        fpd = (unique_id=[fill("a", 300); fill("b", 300)], ds=[flat.ds; flat.ds],
+               y=[flat.y; flat.y .+ 10])
+        pfc = mk(dtree(), sev(60, 7); id=:unique_id)
+        for kw in (NamedTuple(), (levels=(80,),))
+            @test_throws zmsg("") backtest(fc, flat; horizon=7, windows=3, kw...)
+            @test_throws zmsg("series unique_id=\"a\": ") backtest(
+                pfc, fpd; horizon=7, windows=3, kw...)
+        end
+        # The prefix is named once, also for the count rule.
+        once(f) = (e = try f(); nothing catch err err end; count("backtest fold", e.msg))
+        @test once(() -> backtest(fc, flat; horizon=7, windows=3)) == 1
+        @test once(() -> backtest(pfc, fpd; horizon=7, windows=3, levels=(80,))) == 1
+        @test once(() -> backtest(fc, d; horizon=7, initial=200, step=7)) == 1
+        @test once(() -> backtest(pfc, ragged("a" => 1:300, "s" => 201:300);
+                                  horizon=7, windows=2)) == 1
+        # SplitConformal needs no scale.
+        @test backtest(mk(dtree(), siv(60)), flat; horizon=7, windows=3) isa BacktestResult
+    end
+
+    @testset "a panel backtest equals each fold's fit" begin
+        h, c, m, W = 7, 60, 7, 2
+        feats = FeatureSet(Lag(1), Lag(7))
+        # Each series has its own cut in a fold.
+        pd = ragged("a" => 1:300, "b" => 41:290, "z" => 1:300)
+        spans = Dict("a" => 1:300, "b" => 41:290, "z" => 1:300)
+        for model in (dtree(), EvoTreeRegressor(nrounds=5))
+            pfc = mk(model, sev(c, m); feats, id=:unique_id)
+            r = backtest(pfc, pd; horizon=h, windows=W, levels=(80,),
+                         metrics=(mae, crps, Coverage(80), IntervalWidth(80)))
+            for k in 1:W
+                cut = Dict(id => Date(2020, 1, 1) + Day(last(sp) - h * (W - k + 1) - 1)
+                           for (id, sp) in spans)
+                keep = [pd.ds[i] <= cut[pd.unique_id[i]] for i in eachindex(pd.ds)]
+                f = fit(pfc, NamedTuple{keys(pd)}(map(v -> v[keep], values(pd))))
+                fo = forecast(f, h; levels=(80,))
+                sel = r.forecasts.fold .== k
+                for col in (:unique_id, :ds, :y_hat, :lo_80, :hi_80)
+                    @test r.forecasts[col][sel] == fo[col]
+                end
+                sp = fit(mk(model, siv(c); feats, id=:unique_id),
+                         NamedTuple{keys(pd)}(map(v -> v[keep], values(pd))))
+                # The common cutoff is b's holdout start.
+                ys = [pd.y[keep .& (pd.unique_id .== id)] for id in ("a", "b", "z")]
+                ts = [pd.ds[keep .& (pd.unique_id .== id)] for id in ("a", "b", "z")]
+                cutoff = minimum(t[end - c + 1] for t in ts)
+                for i in 1:3
+                    check_triangle(triangle(f)[i], triangle(sp)[i], ys[i], m, c,
+                                   count(<(cutoff), ts[i]))
+                end
+            end
+        end
+    end
+
+    @testset "panel backtest refusals name the fold and the series" begin
+        FIT = TestModels.FIT_COUNT
+        # Series s has 26 rows before the common cutoff.
+        pd = ragged("a" => 1:300, "s" => 201:300)
+        for model in (dtree(), TestModels.CountFit())
+            pfc = mk(model, sev(60, 7); id=:unique_id)
+            want = "backtest fold 1 (origin 2020-10-12): series unique_id=\"s\": intervals=" *
+                   "SeasonalConformal(holdout=60, period=7) divides the errors by the " *
+                   "mean absolute seasonal difference of each phase, which needs 20 " *
+                   "differences per phase, 147 rows before the holdout, but the series " *
+                   "has 26. Provide more rows before 2020-08-14 in this series, leave " *
+                   "this series out, lower holdout, or use SplitConformal(holdout=60), " *
+                   "which needs no scale."
+            FIT[] = 0
+            @test_throws want backtest(pfc, pd; horizon=7, windows=2)
+            @test_throws want backtest(pfc, pd; horizon=7, windows=2, levels=(80,))
+            @test FIT[] == 0
+        end
+        # On a shared grid the origin is named too.
+        grid = mk(dtree(), sev(60, 7); id=:unique_id)
+        @test_throws "backtest fold 1 (origin 2020-09-26): series unique_id=\"s\": " *
+                     "intervals=SeasonalConformal(holdout=60, period=7) divides" backtest(
+            grid, pd; horizon=7, initial=270, step=7)
+    end
+
+    @testset "tune keeps the interval method and checks the scale first" begin
+        FIT = TestModels.FIT_COUNT
+        d = seasonal_data(300)
+        feats = FeatureSet(Lag(1), Lag(7))
+        grid = (model=[dtree(), DecisionTreeRegressor(max_depth=2, rng=StableRNG(1))],)
+        for model in (dtree(), EvoTreeRegressor(nrounds=5))
+            fc = mk(model, sev(60, 7); feats)
+            r = tune(fc, d; grid, horizon=7, windows=2, metric=rmse)
+            @test r.best.intervals == sev(60, 7)
+            @test all(ismissing, r.table.error)
+            @test forecast(r.best_fitted, 3; levels=(80,)) isa NamedTuple
+        end
+        # An interval grid is refused as for SplitConformal.
+        fc = mk(dtree(), sev(60, 7); feats)
+        for ivs in ([sev(60, 7), sev(80, 7)], [sev(60, 7), siv(60)])
+            @test_throws "grid has the key :intervals, which cannot be tuned: tune " *
+                         "ranks candidates by the published point forecasts, and a " *
+                         "SplitConformal forecaster publishes a model fitted without " *
+                         "its last holdout rows, so interval settings change y_hat. " *
+                         "Compare them with backtest(...; metrics=(crps, Coverage(95)))." tune(
+                fc, d; grid=(intervals=ivs,), horizon=7, windows=2, metric=rmse)
+        end
+        # Too few rows fails every candidate before any fit.
+        short = seasonal_data(150)
+        want = "intervals=SeasonalConformal(holdout=60, period=7) divides the errors " *
+               "by the mean absolute seasonal difference of each phase, which needs " *
+               "20 differences per phase, 147 rows before the holdout, but the series " *
+               "has 90. Provide at least 207 rows, or use SplitConformal(" *
+               "holdout=60), which needs no scale."
+        cfit = mk(TestModels.CountFit(), sev(60, 7); feats)
+        FIT[] = 0
+        @test_throws "  candidate 1 (model=CountFit()): ArgumentError: $want" tune(
+            cfit, short; grid=(model=[TestModels.CountFit(), TestModels.CountFit()],),
+            horizon=7, windows=1, metric=rmse)
+        @test FIT[] == 0
+        @test_throws want C._check_calibratable(sev(60, 7), fc, C.normalize_table(short))
+        # 214 rows just allow fold 1; 213 pass fit's check only.
+        r = tune(fc, seasonal_data(214); grid, horizon=7, windows=1, metric=rmse)
+        @test all(ismissing, r.table.error)
+        cgrid = (model=[TestModels.CountFit(), TestModels.CountFit()],)
+        @test_throws "candidate 1 (model=CountFit()): ArgumentError: backtest fold 1 " *
+                     "(origin 2020-07-24): intervals=SeasonalConformal(holdout=60, " *
+                     "period=7) needs 147 rows before its holdout (20 seasonal " *
+                     "differences in each of 7 phases), but the fold trains on 206, 146 " *
+                     "before the holdout. Move the first fold later (raise initial, or " *
+                     "reduce windows, step or horizon), lower holdout to 59 or less, or " *
+                     "use SplitConformal(holdout=60), which needs no scale." tune(
+            cfit, seasonal_data(213); grid=cgrid, horizon=7, windows=1, metric=rmse)
+    end
 end

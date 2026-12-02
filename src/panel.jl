@@ -299,8 +299,10 @@ function _backtest_panel(fc::Forecaster, tbl::NamedTuple, horizon, scheme, metri
         origin = _fold_origin(cut)
         train_rows = _fold_train_rows(fc.intervals, fc, groups, cut, train_rows, k, origin)
         sub = row_subset(tbl, train_rows)
-        fitted = need_S ? _fit_spec(fc, sub, train_rows) :
-                 _fit_fold(fc.intervals, fc, sub, train_rows)
+        fitted = _in_fold(k, origin) do
+            need_S ? _fit_spec(fc, sub, train_rows) :
+            _fit_fold(fc.intervals, fc, sub, train_rows)
+        end
         hs, nd = if isempty(exogcols)
             fill(Int(horizon), nseries(fitted)), nothing
         else
