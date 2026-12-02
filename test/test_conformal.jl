@@ -374,9 +374,10 @@
                      "original scale. $fix" hand(transform=LastScale(12))
         # reconstruct runs the constructor, so it is checked.
         @test_throws "needs SeasonalNaive(12)" C.reconstruct(csp(); model=SeasonalNaive(7))
-        # Only nothing, SplitConformal, PoolIntervals pass.
+        # Only nothing and the three interval types pass.
         for bad in (:csp, 0.95, csp())
-            @test_throws "intervals must be nothing, a SplitConformal(holdout=c) or a " *
+            @test_throws "intervals must be nothing, a SplitConformal(holdout=c), a " *
+                         "SeasonalConformal(holdout=c, period=m) or a " *
                          "PoolIntervals(m), got $(repr(bad)). Pass " *
                          "intervals=SplitConformal(holdout=60) for any model, or " *
                          "intervals=PoolIntervals(m) for the seasonal naive one; " *

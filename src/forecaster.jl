@@ -40,11 +40,13 @@ Immutable forecasting specification.
 - `intervals`: `nothing` (the default), or an interval method.
   [`SplitConformal`](@ref)`(holdout=60)` works with any model, features, strategy and
   transform; the forecast then comes from a model fitted without the last `holdout` rows,
-  so `y_hat` differs from a forecaster without `intervals`. `PoolIntervals` (public, not
-  exported: `using MachineLearningForecast: PoolIntervals`) is Conformal Seasonal Pools
-  around the seasonal naive forecast. It is accepted only with a
-  [`SeasonalNaive`](@ref) model of the same period, exactly `FeatureSet(Lag(period))`,
-  `Recursive()` and no transform; [`ConformalSeasonalPool`](@ref) builds that setup.
+  so `y_hat` differs from a forecaster without `intervals`.
+  [`SeasonalConformal`](@ref)`(holdout=140, period=7)` is the same with the errors scaled
+  by the season. `PoolIntervals` (public, not exported:
+  `using MachineLearningForecast: PoolIntervals`) is Conformal Seasonal Pools around the
+  seasonal naive forecast. It is accepted only with a [`SeasonalNaive`](@ref) model of the
+  same period, exactly `FeatureSet(Lag(period))`, `Recursive()` and no transform;
+  [`ConformalSeasonalPool`](@ref) builds that setup.
 - `weights`: a [`WeightSpec`](@ref) that weights the training rows: [`EqualWeights`](@ref)
   (the default, no weights), [`Recency`](@ref)`(halflife)`, [`EqualPerSeries`](@ref)`()` or
   [`ColumnWeights`](@ref)`(:w)`. Any other spec needs a model that declares

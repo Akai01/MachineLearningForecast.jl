@@ -654,3 +654,229 @@ function _warn_left_out(fc, iv, short, need, k, origin)
           "$names$(length(short) > 5 ? ", …" : "")"
     return nothing
 end
+
+"""
+    SeasonalConformal(; holdout, period)
+
+Interval method for any model whose error scale depends on the season: the value of the
+`intervals` field of a [`Forecaster`](@ref). It is [`SplitConformal`](@ref) with the
+holdout errors divided by a scale for each position in the season. Neither keyword has a
+default. `holdout` is as for `SplitConformal`, `period` is the season length in steps of
+`freq` (7 for daily data with a weekly season, 12 for monthly data).
+
+# What it does
+
+The head model, the holdout and the error triangle are those of `SplitConformal`: the
+model trains on the rows before the holdout and forecasts from every origin in the
+holdout. On top of this, for each series:
+
+1. The scale of phase `p` is `s_p`, the mean of `|y[t] - y[t - period]|` over the rows `t`
+   of that phase among the rows before the holdout (a panel: before the common cutoff).
+   The phase of row `t` is `mod1(t, period)`, counted from the first row of the series.
+   The scale is read from the original `y`, whatever the `transform`.
+2. Each holdout error is divided by the scale of the phase of the row it forecasts.
+3. At each step, all `K` standardised errors give the quantiles (type 6, as for
+   `SplitConformal`), and the interval is `y_hat` plus the quantile times the scale of the
+   phase of the row being forecast.
+
+So an interval is wider in a phase where the series moves more. `forecast_samples(f, h)`
+returns the same error paths as `SplitConformal`, each rescaled to the phase of its step;
+`forecast(f, h; levels)` reads their type 6 quantiles, so intervals and samples agree.
+There is no resampling and no rng. `period = 1` has one phase and equals `SplitConformal`
+exactly, also for a constant series. `forecast`, `forecast_samples`, [`backtest`](@ref)
+and [`tune`](@ref) work as for `SplitConformal`, with the same rules for horizons and
+levels; each fold of a backtest measures its own scales from its own rows.
+
+# Setting `holdout` and `period`
+
+Choose `holdout` by the table of [`SplitConformal`](@ref). The scales need at least 20
+seasonal differences in every phase among the rows before the holdout, so at least
+`21 * period` rows: 147 for `period = 7`, 252 for 12, 504 for 24. A series needs
+`holdout + 21 * period` rows (`period > 1`). Fewer rows are refused with a message that
+names the numbers and `SplitConformal`. Monthly series seldom qualify. The rule of 20 is
+ours: it guards efficiency, not coverage (see below).
+
+# What the method promises
+
+The method has no coverage guarantee, in the words of [`SplitConformal`](@ref). The
+intervals are empirical prediction intervals. Their coverage is about `L` in each phase
+when the standardised errors are exchangeable across origins and the forecast's own
+standardised error belongs to them. Time series are in general not exchangeable, and
+`SplitConformal`'s limits all apply. Dividing errors by a scale fitted on a separate part
+of the data is the scaled score of Lei et al. (2018, Sec. 5.2), whose spread is fitted on
+a split that the scores do not use, as here. That the mean absolute seasonal difference is
+the scale, the signed type 6 read of the standardised errors, the count rule of 20 and
+the refusal of a zero scale are our own.
+
+# What we measured
+
+In our simulations (known generating processes, `DecisionTreeRegressor` and EvoTrees,
+`Recursive` and `Direct`; no real-data check):
+
+- With an error scale that depends on the weekday (`period = 7`, 80 %): the spread of the
+  coverage between the best and the worst weekday fell from 0.42 for `SplitConformal` to
+  0.02, and at 95 % from 0.20 to 0.01; the mean interval score was 0.89 and 0.76 times
+  that of `SplitConformal`. At `period = 12` with 20 differences per phase the spread fell
+  from 0.32–0.38 to 0.03–0.08 at 80 %; the interval score was 0.82 to 1.01 times
+  that of `SplitConformal` (a smooth scale profile 0.91 to 0.95, a one-phase spike 0.82 to
+  1.01 depending on level and horizon). Mean coverage was within 0.007 of `L` in those
+  cells.
+- Where the errors are the same in every phase it costs interval score, because the scales
+  are noisy: up to 4 % at `period = 7` (95 %), and at `period = 12` up to 9 % with 20
+  differences per phase, up to 19 % with 10 and up to 39 % with 5. This is why fewer than
+  20 are refused.
+- Under [`Difference`](@ref)`(1)` with an error scale that depends on the weekday, and
+  under [`LastScale`](@ref) with a scale proportional to the level (`Recursive`,
+  `period = 7`, 80 %), the spread still fell, from 0.21 to 0.05 and from 0.20 to 0.07.
+  With `LastScale` and a constant error scale, where the unevenness comes from the
+  transform, it did not (0.33 against 0.35). No other transform was tried.
+
+# Limits
+
+- A drift in the seasonal differences, such as a random-walk level, enters every phase
+  alike, flattens the ratio of the scales and shrinks the gain (spread 0.11 to 0.14
+  against 0.29 to 0.32 for `SplitConformal` in our runs). One outlier among the rows
+  before the holdout inflates the scale of its phase for good.
+- It repairs an error scale that follows the season. A bias of the model by phase with an
+  even noise is not repaired: the intervals then look like those of `SplitConformal`.
+- A phase with a zero scale (a closed day, every value equal) is refused, naming the
+  phase; so is a scale below `1e-9` times the largest. A nearly constant phase (an
+  intermittent series with 90 % zeros) ran, and its 95 % intervals scored worse than
+  those of `SplitConformal` (1.09). Use `SplitConformal` there.
+- `MeanScale`, `Deseasonalize`, `LogRatio` and chains of transforms were not tried. The
+  scales are on the original `y`, like the errors.
+- Panels: each series has its own scales from its own rows before the common cutoff. A
+  series with fewer rows than the rule needs refuses the whole fit, and the message names
+  it; leave that series out or use `SplitConformal`. Panels were not simulated.
+- Coverage of whole paths and of sums over steps is not claimed. `with_history` is
+  refused, as for `SplitConformal`.
+
+# Example
+```julia
+using MachineLearningForecast, Dates
+using MLJDecisionTreeInterface: DecisionTreeRegressor
+dates = collect(Date(2021, 1, 1):Day(1):Date(2022, 12, 31))        # 730 days
+df = (ds=dates, y=[20 + 3 * sin(2pi * i / 7) +
+                   (mod(i, 7) == 0 ? 3.0 : 0.5) * sin(i^2) for i in eachindex(dates)])
+
+fc = Forecaster(DecisionTreeRegressor(max_depth=4);
+                features=FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek)), freq=Day(1),
+                intervals=SeasonalConformal(holdout=100, period=7))
+fitted = fit(fc, df)                       # 630 rows before the holdout, at least 147
+forecast(fitted, 7; levels=(80, 95))       # wider on the noisy weekday
+forecast_samples(fitted, 7)                # 94 rescaled error paths of 7 steps
+```
+"""
+struct SeasonalConformal <: HoldoutIntervals
+    holdout::Int
+    period::Int
+    function SeasonalConformal(; holdout=nothing, period=nothing)
+        eg = "SeasonalConformal(holdout=140, period=7)"
+        (holdout === nothing || period === nothing) && throw(ArgumentError(
+            "SeasonalConformal needs holdout, the number of last rows of each series " *
+            "that measure forecast errors, and period, the season length in steps of " *
+            "freq. Neither has a default. Pass e.g. $eg."))
+        fix = "Pass e.g. $eg."
+        _whole(holdout, "SeasonalConformal holdout", fix)
+        _whole(period, "SeasonalConformal period", fix)
+        holdout >= 9 || throw(ArgumentError(
+            "SeasonalConformal holdout must be a whole number >= 9 (the last rows of " *
+            "each series that measure forecast errors), got $holdout. $fix"))
+        period >= 1 || throw(ArgumentError(
+            "SeasonalConformal period must be a whole number >= 1 (the season length " *
+            "in steps of freq; 1 for no season, which equals SplitConformal), got " *
+            "$period. $fix"))
+        return new(Int(holdout), Int(period))
+    end
+end
+
+SeasonalConformal(x, rest...) = throw(ArgumentError(
+    "SeasonalConformal takes the keywords holdout and period, got the positional " *
+    "arguments $(join(repr.((x, rest...)), ", ")). " *
+    "Pass e.g. SeasonalConformal(holdout=140, period=7)."))
+
+Base.show(io::IO, iv::SeasonalConformal) =
+    print(io, "SeasonalConformal(holdout=", iv.holdout, ", period=", iv.period, ")")
+
+# Our rule, from a simulation: 20 differences in every phase.
+const _DIFFS_PER_PHASE = 20
+_head_need(iv::SeasonalConformal) =
+    iv.period == 1 ? 0 : (_DIFFS_PER_PHASE + 1) * iv.period
+
+function _check_phase_rows(iv::SeasonalConformal, fc, usable, rs, cutoff)
+    need, c = _head_need(iv), iv.holdout
+    sc = "use SplitConformal(holdout=$c), which needs no scale."
+    for (p, r) in zip(usable, rs)
+        r >= need && continue
+        who = fc.id === nothing ? "" : "series $(fc.id)=$(repr(p.id)): "
+        if fc.id === nothing
+            low = r + c - need
+            fix = "Provide at least $(need + c) rows, " *
+                  (low >= 9 ? "lower holdout to $low or less, " : "") * "or $sc"
+        else
+            fix = "Provide more rows before $cutoff in this series, leave this series " *
+                  "out, lower holdout, or $sc"
+        end
+        throw(ArgumentError(
+            "$(who)intervals=$iv divides the errors by the mean absolute seasonal " *
+            "difference of each phase, which needs $_DIFFS_PER_PHASE differences per " *
+            "phase, $need rows before the holdout, but the series has $r. " *
+            fix))
+    end
+    return nothing
+end
+
+# Fold 1 is the smallest, so it fails first.
+function _check_fold_phase(iv::SeasonalConformal, fc, r, o, t_all)
+    need = _head_need(iv)
+    r >= need && return nothing
+    low = o - need
+    lower = low >= 9 ? " lower holdout to $low or less," : ""
+    throw(ArgumentError(
+        "backtest fold 1 (origin $(t_all[o])): intervals=$iv needs $need rows before " *
+        "its holdout ($_DIFFS_PER_PHASE seasonal differences in each of $(iv.period) " *
+        "phases), but the fold trains on $o, $r before the holdout. $_MOVE_FOLD,$lower " *
+        "or use SplitConformal(holdout=$(iv.holdout)), which needs no scale."))
+end
+
+# One scale per phase, from the rows before the holdout only.
+function _phase_scales(iv::SeasonalConformal, fc, p, r)
+    m = iv.period
+    m == 1 && return [1.0]
+    s, k = zeros(m), zeros(Int, m)
+    for t in (m + 1):r
+        q = mod1(t, m)
+        s[q] += abs(p.yraw[t] - p.yraw[t - m])
+        k[q] += 1
+    end
+    s ./= k
+    top = maximum(s)
+    for q in 1:m
+        isfinite(s[q]) && s[q] > 1e-9 * top && continue
+        who = fc.id === nothing ? "" : "series $(fc.id)=$(repr(p.id)): "
+        throw(ArgumentError(
+            "$(who)intervals=$iv divides the errors by the mean absolute seasonal " *
+            "difference |y[t] - y[t - $m]| of each phase, but phase $q (rows $q, " *
+            "$(q + m), $(q + 2m), ... of the series, the first at $(p.t[q])) has " *
+            "$(s[q]) against $top in the largest phase, so it cannot be a divisor. A " *
+            "constant or nearly constant phase (a closed day, intermittent demand) " *
+            "needs SplitConformal(holdout=$(iv.holdout)), which uses no scale."))
+    end
+    return s
+end
+
+_scales(iv::SeasonalConformal, fc, usable, rs) =
+    [_phase_scales(iv, fc, p, r) for (p, r) in zip(usable, rs)]
+
+# The forecast always starts at row n, so rescale now.
+function _scaled(iv::SeasonalConformal, E, usable, scales)
+    c, m = iv.holdout, iv.period
+    return map(eachindex(usable)) do k
+        p, s, U = usable[k], scales[k], copy(E[k])
+        n = length(p.t)
+        for j in axes(U, 2), i in 1:c
+            U[i, j] = U[i, j] / s[mod1(_origin_row(c, p, i) + j, m)] * s[mod1(n + j, m)]
+        end
+        return U
+    end
+end

@@ -4,6 +4,7 @@ Prediction intervals, sample paths, and probabilistic scores.
 
 ```@docs
 SplitConformal
+SeasonalConformal
 ConformalSeasonalPool
 forecast_samples
 MachineLearningForecast.PoolIntervals

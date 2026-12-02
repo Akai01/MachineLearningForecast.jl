@@ -8,6 +8,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `SeasonalConformal(; holdout, period)` (exported): `SplitConformal` for a series whose
+  error scale depends on the season. The head model and the error triangle are those of
+  `SplitConformal`; the errors are divided by the mean absolute seasonal difference
+  `|y_t - y_{t-period}|` of their target's phase, measured on the rows before the holdout
+  only, read with one type 6 quantile per step and multiplied back by the scale of the
+  forecast's phase. `forecast`, `forecast_samples`, `backtest` and `tune` work as with
+  `SplitConformal`. It needs at least 20 seasonal differences in every phase (`21 *
+  period` rows before the holdout) and a non-zero scale in every phase, and refuses
+  otherwise with a pointer to `SplitConformal`; `period = 1` equals `SplitConformal`. No
+  coverage guarantee. The error message for an `intervals` value of another type now lists
+  `SeasonalConformal`.
 - `ExogenousLag(col, k)` (exported): the covariate `col` `k >= 1` steps before the row being
   forecast, `x_{t-k}` (`k = 1` is the latest value, at the origin), column
   `<col>_lag_<k>`. For a covariate known only up to the origin (a competitor's price,

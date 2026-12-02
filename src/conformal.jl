@@ -186,8 +186,9 @@ _csp_fix(p::Integer) = "Use ConformalSeasonalPool($p; freq=...) to build the pai
 _check_pairing(model, features, strategy, transform, ::Nothing) = nothing
 
 _check_pairing(model, features, strategy, transform, x) = throw(ArgumentError(
-    "intervals must be nothing, a SplitConformal(holdout=c) or a PoolIntervals(m), got " *
-    "$(repr(x)). Pass intervals=SplitConformal(holdout=60) for any model, or " *
+    "intervals must be nothing, a SplitConformal(holdout=c), a SeasonalConformal(" *
+    "holdout=c, period=m) or a PoolIntervals(m), got $(repr(x)). Pass " *
+    "intervals=SplitConformal(holdout=60) for any model, or " *
     "intervals=PoolIntervals(m) for the seasonal naive one; ConformalSeasonalPool(m; " *
     "freq) builds a whole Forecaster."))
 

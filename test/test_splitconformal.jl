@@ -1733,10 +1733,11 @@ end
 
     @testset "the message texts" begin
         csp = ConformalSeasonalPool(12; freq=Month(1))
-        bad = "intervals must be nothing, a SplitConformal(holdout=c) or a " *
-              "PoolIntervals(m), got :csp. Pass intervals=SplitConformal(holdout=60) " *
-              "for any model, or intervals=PoolIntervals(m) for the seasonal naive " *
-              "one; ConformalSeasonalPool(m; freq) builds a whole Forecaster."
+        bad = "intervals must be nothing, a SplitConformal(holdout=c), a " *
+              "SeasonalConformal(holdout=c, period=m) or a PoolIntervals(m), got " *
+              ":csp. Pass intervals=SplitConformal(holdout=60) for any model, or " *
+              "intervals=PoolIntervals(m) for the seasonal naive one; " *
+              "ConformalSeasonalPool(m; freq) builds a whole Forecaster."
         @test_throws bad mk(MeanModel(); intervals=:csp)
         @test_throws "intervals must be nothing, a SplitConformal" mk(
             MeanModel(); intervals=0.95)
@@ -3029,4 +3030,354 @@ end
     fc = Forecaster(TestModels.MeanModel(); features=FeatureSet(Lag(1)), freq=Day(1))
     out = C._fit_head(iv, fc, C._series_groups(fc, (ds=t, y=collect(1.0:70.0))))
     @test length(out) == 5 && out[5] === nothing
+end
+
+@testset "SeasonalConformal" begin
+    C = MachineLearningForecast
+    LinAR, MeanModel = TestModels.LinAR, TestModels.MeanModel
+    q6(v, p) = quantile(v, p; alpha=0.0, beta=0.0)
+    days(n) = [Date(2020, 1, 1) + Day(d - 1) for d in 1:n]
+    siv(c) = SplitConformal(holdout=c)
+    sev(c, m) = SeasonalConformal(holdout=c, period=m)
+    mk(model, iv; feats=FeatureSet(Lag(1)), strat=Recursive(), transform=NoTransform(),
+       id=nothing) = Forecaster(model; features=feats, strategy=strat, freq=Day(1),
+                                intervals=iv, transform, id)
+    triangle(f) = getfield(f, :calibration)
+    # The scale the method documents.
+    function phase_means(y, m, r)
+        s, k = zeros(m), zeros(Int, m)
+        for t in (m + 1):r
+            s[mod1(t, m)] += abs(y[t] - y[t - m])
+            k[mod1(t, m)] += 1
+        end
+        return s ./ k
+    end
+    # Season 7, one noisy phase (sd ratio 8), a level of 50.
+    function seasonal_data(n; m=7, seed=7)
+        z = randn(StableRNG(seed), n)
+        sd = [fill(0.5, m - 1); 4.0]
+        return (ds=days(n), y=[50 + 3 * sin(2π * t / m) + sd[mod1(t, m)] * z[t]
+                               for t in 1:n])
+    end
+    # The documented rescaling, NaN kept.
+    function check_triangle(U, E, y, m, c, r)
+        s, n = phase_means(y, m, r), length(y)
+        @test size(U) == size(E)
+        for j in axes(E, 2), i in 1:c
+            isnan(E[i, j]) ? @test(isnan(U[i, j])) :
+                @test(U[i, j] ≈ E[i, j] / s[mod1(n - c + i - 1 + j, m)] * s[mod1(n + j, m)])
+        end
+    end
+    # Scales 1 and 4 make the toy checkable by hand.
+    ytoy(t) = isodd(t) ? 10.0 + ((t - 1) ÷ 2) % 2 : 20.0 + 4 * ((t ÷ 2 - 1) % 2)
+    toy(n; y=ytoy) = (ds=days(n), y=[y(t) for t in 1:n])
+
+    @testset "constructor" begin
+        iv = SeasonalConformal(holdout=9, period=7)
+        @test (iv.holdout, iv.period) == (9, 7)
+        @test fieldtype(SeasonalConformal, :holdout) === Int
+        @test fieldtype(SeasonalConformal, :period) === Int
+        @test SeasonalConformal(holdout=Int8(60), period=Int8(12)).holdout === 60
+        @test SeasonalConformal(holdout=20, period=1).period == 1
+        @test iv isa C.HoldoutIntervals
+        @test sprint(show, iv) == "SeasonalConformal(holdout=9, period=7)"
+        @test :SeasonalConformal in names(MachineLearningForecast)
+        fc = mk(MeanModel(), sev(9, 2))
+        @test occursin("intervals=SeasonalConformal(holdout=9, period=2)", sprint(show, fc))
+        doc = replace(string(@doc(SeasonalConformal)), r"\s+" => " ")
+        @test occursin("no coverage guarantee", doc)
+        @test !occursin(r"\bvalid\b|\bguaranteed\b", doc)
+        @test occursin("SeasonalConformal", string(@doc(Forecaster)))
+    end
+
+    @testset "constructor errors" begin
+        fix = "Pass e.g. SeasonalConformal(holdout=140, period=7)."
+        need = "SeasonalConformal needs holdout, the number of last rows of each series " *
+               "that measure forecast errors, and period, the season length in steps of " *
+               "freq. Neither has a default. $fix"
+        @test_throws need SeasonalConformal()
+        @test_throws need SeasonalConformal(holdout=60)
+        @test_throws need SeasonalConformal(period=7)
+        @test_throws "SeasonalConformal takes the keywords holdout and period, got the " *
+                     "positional arguments 60, 7. $fix" SeasonalConformal(60, 7)
+        @test_throws "SeasonalConformal takes the keywords holdout and period, got the " *
+                     "positional arguments 60. $fix" SeasonalConformal(60)
+        @test_throws "SeasonalConformal holdout must be a whole number, got 2.5. $fix" SeasonalConformal(
+            holdout=2.5, period=7)
+        @test_throws "SeasonalConformal period must be a whole number, got 7.0. $fix" SeasonalConformal(
+            holdout=60, period=7.0)
+        @test_throws "SeasonalConformal period must be a whole number, not the Bool " *
+                     "true. $fix" SeasonalConformal(holdout=60, period=true)
+        @test_throws "SeasonalConformal holdout must be a whole number, not the Bool " *
+                     "true. $fix" SeasonalConformal(holdout=true, period=7)
+        for bad in (8, 0, -3)
+            @test_throws "SeasonalConformal holdout must be a whole number >= 9 (the " *
+                         "last rows of each series that measure forecast errors), got " *
+                         "$bad. $fix" SeasonalConformal(holdout=bad, period=7)
+        end
+        for bad in (0, -1)
+            @test_throws "SeasonalConformal period must be a whole number >= 1 (the " *
+                         "season length in steps of freq; 1 for no season, which equals " *
+                         "SplitConformal), got $bad. $fix" SeasonalConformal(
+                holdout=60, period=bad)
+        end
+    end
+
+    @testset "a toy computed by hand" begin
+        # Errors 0, 17.5, -3, 14, ...; scales 1, 4; row 52 is phase 2.
+        u = [0, 17.5, -12, 14, 0, 17.5, -12, 14, 0.0]
+        f = fit(mk(LinAR(0.5, 1.0), sev(9, 2)), toy(51))
+        @test triangle(f)[1] == reshape(u, 9, 1)
+        o = forecast(f, 1; levels=(80,))
+        @test o.y_hat == [6.5]
+        # K = 9 = need(80), so the interval is the range.
+        @test (o.lo_80, o.hi_80) == ([-5.5], [24.0])
+        @test forecast_samples(f, 1).y_hat == 6.5 .+ u
+        sp = fit(mk(LinAR(0.5, 1.0), siv(9)), toy(51))
+        os = forecast(sp, 1; levels=(80,))
+        @test (os.lo_80, os.hi_80) == ([3.5], [24.0])   # the unscaled errors
+        # One row fewer than the count rule needs is refused.
+        t = toy(51)
+        p = (yraw=t.y, t=t.ds, rows=1:51, id=nothing)
+        fc = mk(LinAR(0.5, 1.0), sev(9, 2))
+        @test C._phase_scales(sev(9, 2), fc, p, 42) == [1.0, 4.0]
+        @test C._phase_scales(sev(9, 1), fc, p, 42) == [1.0]
+        count_msg(rows) =
+            "intervals=SeasonalConformal(holdout=9, period=2) divides the errors by the " *
+            "mean absolute seasonal difference of each phase, which needs 20 " *
+            "differences per phase, 42 rows before the holdout, but " *
+            "the series has $(rows - 9). Provide at least 51 rows, or use " *
+            "SplitConformal(holdout=9), which needs no scale."
+        @test_throws count_msg(50) fit(fc, toy(50))
+        @test_throws count_msg(30) fit(fc, toy(30))
+        @test fit(fc, toy(51)) isa FittedForecaster
+    end
+
+    @testset "period = 1 is SplitConformal, bit for bit" begin
+        d = seasonal_data(300)
+        feats = FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek))
+        for model in (LinAR(0.5, 1.0), MeanModel(), dtree(), EvoTreeRegressor(nrounds=5)),
+            strat in (Recursive(), Direct(5))
+
+            a = fit(mk(model, sev(60, 1); feats, strat), d)
+            b = fit(mk(model, siv(60); feats, strat), d)
+            @test isequal(triangle(a), triangle(b))
+            @test isequal(forecast(a, 5; levels=(80, 95)), forecast(b, 5; levels=(80, 95)))
+            @test isequal(forecast_samples(a, 5), forecast_samples(b, 5))
+        end
+        # Period 1 needs no scale, so a constant series runs.
+        flat = toy(51; y=t -> 5.0)
+        @test isequal(forecast(fit(mk(LinAR(0.5, 1.0), sev(9, 1)), flat), 1; levels=(80,)),
+                      forecast(fit(mk(LinAR(0.5, 1.0), siv(9)), flat), 1; levels=(80,)))
+        # Without a season there is no count rule.
+        @test fit(mk(MeanModel(), sev(9, 1)), toy(20)) isa FittedForecaster
+    end
+
+    @testset "models and strategies: scaled errors, intervals and samples" begin
+        d, c, m = seasonal_data(300), 60, 7
+        feats = FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek))
+        for model in (dtree(), EvoTreeRegressor(nrounds=5)), strat in (Recursive(), Direct(7))
+            f = fit(mk(model, sev(c, m); feats, strat), d)
+            sp = fit(mk(model, siv(c); feats, strat), d)
+            U, E = triangle(f)[1], triangle(sp)[1]
+            check_triangle(U, E, d.y, m, c, 240)
+            @test forecast(f, 7).y_hat == forecast(sp, 7).y_hat   # the same head
+            K, o = c - 7 + 1, forecast(f, 7; levels=(80,))
+            for j in 1:7
+                @test o.lo_80[j] ≈ o.y_hat[j] + q6(U[1:K, j], 0.1)
+                @test o.hi_80[j] ≈ o.y_hat[j] + q6(U[1:K, j], 0.9)
+            end
+            smp = forecast_samples(f, 7)
+            S = permutedims(reshape(smp.y_hat, K, 7))
+            @test S ≈ o.y_hat .+ transpose(U[1:K, 1:7])
+            @test maximum(smp.sample) == K
+            Si = @inferred C._sample_matrices(f.spec.intervals, f, [fill(1.0, 3)])
+            @test Si isa Vector{Matrix{Float64}} && size(Si[1]) == (3, c - 2)
+            w(x) = x.hi_80 .- x.lo_80
+            os = forecast(sp, 7; levels=(80,))
+            @test maximum(w(o)) / minimum(w(o)) > 2 * maximum(w(os)) / minimum(w(os))
+            # The noisy phase gets the wide interval.
+            @test argmax(w(o)) == findfirst(j -> mod1(300 + j, 7) == 7, 1:7)
+        end
+    end
+
+    @testset "standardised errors do not depend on the scale of y" begin
+        d, c = seasonal_data(300), 60
+        d2 = (ds=d.ds, y=2 .* d.y)
+        for model in (LinAR(0.5, 0.0), MeanModel())
+            a = triangle(fit(mk(model, sev(c, 7)), d))[1]
+            b = triangle(fit(mk(model, sev(c, 7)), d2))[1]
+            @test isequal(b, 2 .* a)
+            @test any(isnan, a) && !all(isnan, a)
+        end
+    end
+
+    @testset "leakage: holdout rows never enter the scale" begin
+        n, c, m = 300, 60, 7
+        d = seasonal_data(n)
+        feats = FeatureSet(Lag(1), Lag(7))
+        for model in (LinAR(0.5, 1.0), dtree()), strat in (Recursive(), Direct(3))
+            fc = mk(model, sev(c, m); feats, strat)
+            U0 = triangle(fit(fc, d))[1]
+            for r in (n - c + 3, n)          # a holdout row, the last row
+                y2 = copy(d.y)
+                y2[r] += 8.0
+                U1 = triangle(fit(fc, (ds=d.ds, y=y2)))[1]
+                same = 0
+                for i in 1:c, j in axes(U0, 2)
+                    o = n - c + i - 1
+                    isnan(U0[i, j]) && continue
+                    if o < r && o + j != r
+                        @test U1[i, j] == U0[i, j]
+                        same += 1
+                    end
+                end
+                @test same > 0
+            end
+        end
+        # Rows after r must not reach the scale.
+        t = toy(51)
+        y4 = copy(t.y)
+        y4[43:51] .= 1000.0
+        fc = mk(LinAR(0.5, 1.0), sev(9, 2))
+        p(y) = (yraw=y, t=t.ds, rows=1:51, id=nothing)
+        @test C._phase_scales(sev(9, 2), fc, p(y4), 42) ==
+              C._phase_scales(sev(9, 2), fc, p(t.y), 42)
+        y3 = copy(t.y)
+        y3[10] += 5.0
+        @test C._phase_scales(sev(9, 2), fc, p(y3), 42) !=
+              C._phase_scales(sev(9, 2), fc, p(t.y), 42)
+        # A full fit reads rows 1..n-c only.
+        d = seasonal_data(300)
+        s7 = C._phase_scales(sev(60, 7), mk(dtree(), sev(60, 7)),
+                             (yraw=d.y, t=d.ds, rows=1:300, id=nothing), 240)
+        @test s7 == phase_means(d.y, 7, 240)
+    end
+
+    @testset "refusals" begin
+        fc = mk(LinAR(0.5, 1.0), sev(9, 2))
+        zero_msg(ph, a, b) =
+            "intervals=SeasonalConformal(holdout=9, period=2) divides the errors by the " *
+            "mean absolute seasonal difference |y[t] - y[t - 2]| of each phase, but " *
+            "phase $ph (rows $ph, $(ph + 2), $(ph + 4), ... of the series, the first " *
+            "at 2020-01-0$ph) has $a against $b in the largest phase, so it cannot be " *
+            "a divisor. A constant or nearly constant phase (a closed day, " *
+            "intermittent demand) needs SplitConformal(holdout=9), which uses no scale."
+        # An exact zero scale: phase 1 constant.
+        flat1 = toy(51; y=t -> isodd(t) ? 10.0 : ytoy(t))
+        @test_throws zero_msg(1, "0.0", "4.0") fit(fc, flat1)
+        # The point-only fold fit refuses it too.
+        @test_throws zero_msg(1, "0.0", "4.0") C._fit_fold(
+            sev(9, 2), fc, flat1, 1:51)
+        flat2 = toy(51; y=t -> isodd(t) ? ytoy(t) : 20.0)
+        @test_throws zero_msg(2, "0.0", "1.0") fit(fc, flat2)
+        # A near-zero scale (1e-12 against 4).
+        near = toy(51; y=t -> isodd(t) ? 10.0 + 1e-12 * (((t - 1) ÷ 2) % 2) : ytoy(t))
+        @test_throws "phase 1 (rows 1, 3, 5, ..." fit(fc, near)
+        # A long period needs many rows before the holdout.
+        d = seasonal_data(300)
+        @test_throws "intervals=SeasonalConformal(holdout=60, period=7) divides the " *
+                     "errors by the mean absolute seasonal difference of each phase, " *
+                     "which needs 20 differences per phase, 147 rows before the " *
+                     "holdout, but the series has 140. Provide at least 207 " *
+                     "rows, lower holdout to 53 or less, or use SplitConformal(" *
+                     "holdout=60), which needs no scale." fit(
+            mk(dtree(), sev(60, 7)), (ds=d.ds[1:200], y=d.y[1:200]))
+        @test_throws "but the series has 20. Provide at least 207 rows, or " *
+                     "use SplitConformal(holdout=60)" fit(
+            mk(dtree(), sev(60, 7)), (ds=d.ds[1:80], y=d.y[1:80]))
+        # The message names this type, not SplitConformal.
+        f = fit(fc, toy(51))
+        @test_throws "forecast_samples horizon 2 needs at least 9 calibration errors per " *
+                     "step, but intervals=SeasonalConformal(holdout=9, period=2) gives 8" forecast_samples(
+            f, 2)
+        @test_throws "levels=(95,) needs at least 39 calibration errors per step, but " *
+                     "intervals=SeasonalConformal(holdout=9, period=2) gives 9" forecast(
+            f, 1; levels=(95,))
+        @test_throws "intervals=SeasonalConformal(holdout=9, period=2) cannot be used " *
+                     "with `with_history`" with_history(f, toy(52))
+        # The pairing check lists the type.
+        @test_throws "a SeasonalConformal(holdout=c, period=m) or a PoolIntervals(m)" mk(
+            MeanModel(), :seasonal)
+        # The fold rule, called as the backtest does.
+        iv = sev(60, 7)
+        t_all = days(300)
+        @test C._check_fold_phase(iv, fc, 147, 207, t_all) === nothing
+        @test C._check_fold_phase(sev(60, 1), fc, 1, 61, t_all) === nothing
+        @test_throws "backtest fold 1 (origin 2020-07-18): intervals=" *
+                     "SeasonalConformal(holdout=60, period=7) needs 147 rows before its " *
+                     "holdout (20 seasonal differences in each of 7 phases), but the " *
+                     "fold trains on 200, 140 before the holdout. Move the first fold " *
+                     "later (raise initial, or reduce windows, step or horizon), lower " *
+                     "holdout to 53 or less, or use SplitConformal(holdout=60), which " *
+                     "needs no scale." C._check_fold_phase(iv, fc, 140, 200, t_all)
+        @test_throws "horizon), or use SplitConformal(holdout=60)" C._check_fold_phase(
+            iv, fc, 10, 70, t_all)
+    end
+
+    @testset "built-in transforms: the scale lives on the raw y" begin
+        d, c, m = seasonal_data(300), 60, 7
+        feats = FeatureSet(Lag(1), Lag(7))
+        for tr in (NoTransform(), Difference(1), LastScale(7), MeanScale(), Deseasonalize(7))
+            f = fit(mk(dtree(), sev(c, m); feats, transform=tr), d)
+            sp = fit(mk(dtree(), siv(c); feats, transform=tr), d)
+            check_triangle(triangle(f)[1], triangle(sp)[1], d.y, m, c, 240)
+            o = forecast(f, 5; levels=(80,))
+            @test all(isfinite, o.lo_80) && all(o.lo_80 .< o.hi_80)
+        end
+    end
+
+    @testset "panels: one scale per series, from its own rows" begin
+        c, m = 60, 7
+        noise = Dict(k => randn(StableRNG(k), 400) for k in 1:3)
+        sd = [fill(0.5, m - 1); 4.0]
+        yv(k, d) = 50k + 3 * sin(2π * d / m) + sd[mod1(d, m)] * noise[k][d]
+        function panel(spans...)
+            ids, ds, y = String[], Date[], Float64[]
+            for (k, (id, r)) in enumerate(spans), d in r
+                push!(ids, id); push!(ds, Date(2020, 1, 1) + Day(d - 1)); push!(y, yv(k, d))
+            end
+            return (unique_id=ids, ds=ds, y=y)
+        end
+        feats = FeatureSet(Lag(1), Lag(7))
+        pfc(model, iv) = mk(model, iv; feats, id=:unique_id)
+        # Series b sets the common cutoff at day 221.
+        d = panel("a" => 1:300, "b" => 41:280)
+        for model in (dtree(), EvoTreeRegressor(nrounds=5))
+            f = fit(pfc(model, sev(c, m)), d)
+            sp = fit(pfc(model, siv(c)), d)
+            ya, yb = [yv(1, t) for t in 1:300], [yv(2, t) for t in 41:280]
+            for (k, y, r) in ((1, ya, 220), (2, yb, 180))
+                check_triangle(triangle(f)[k], triangle(sp)[k], y, m, c, r)
+            end
+            @test forecast(f, 3).y_hat == forecast(sp, 3).y_hat
+            o = forecast(f, 7; levels=(80,))
+            @test all(isfinite, o.lo_80) && all(o.lo_80 .< o.hi_80)
+        end
+        # A one-series panel equals the single series.
+        one = panel("a" => 1:300)
+        single = (ds=one.ds, y=one.y)
+        a = fit(pfc(dtree(), sev(c, m)), one)
+        b = fit(mk(dtree(), sev(c, m); feats), single)
+        @test isequal(triangle(a)[1], triangle(b)[1])
+        @test forecast(a, 7; levels=(80,)).lo_80 == forecast(b, 7; levels=(80,)).lo_80
+        # The message names the series that is too short.
+        @test_throws "series unique_id=\"s\": intervals=SeasonalConformal(holdout=60, " *
+                     "period=7) divides the errors by the mean absolute seasonal " *
+                     "difference of each phase, which needs 20 differences per phase, " *
+                     "147 rows before the holdout, but the series has 40. " *
+                     "Provide more rows before 2020-08-28 in this series, leave this " *
+                     "series out, lower holdout, or use SplitConformal(holdout=60), " *
+                     "which needs no scale." fit(
+            pfc(dtree(), sev(c, m)), panel("a" => 1:300, "s" => 201:300))
+        # A closed phase in one series names that series.
+        closed = panel("a" => 1:300, "z" => 1:300)
+        closed.y[301:600] .= [mod1(d, m) == 1 ? 7.0 : y
+                              for (d, y) in zip(1:300, closed.y[301:600])]
+        @test_throws "series unique_id=\"z\": intervals=SeasonalConformal(holdout=60, " *
+                     "period=7) divides the errors by the mean absolute seasonal " *
+                     "difference |y[t] - y[t - 7]| of each phase, but phase 1 (rows 1, " *
+                     "8, 15, ... of the series, the first at 2020-01-01) has 0.0 against" fit(
+            pfc(dtree(), sev(c, m)), closed)
+    end
 end

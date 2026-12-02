@@ -62,7 +62,7 @@ export Forecaster, FittedForecaster, fit, with_history, forecast, forecast_sampl
        WeightSpec, EqualWeights, Recency, EqualPerSeries, ColumnWeights,
        mae, rmse, mape, smape, mase, rmsse, Mase, Rmsse,
        crps, fair_crps, pinball_loss, Coverage, IntervalWidth,
-       SeasonalNaive, ConformalSeasonalPool, SplitConformal,
+       SeasonalNaive, ConformalSeasonalPool, SplitConformal, SeasonalConformal,
        tune, TuneResult, TuningStrategy, GridSearch, RandomSearch,
        SeriesState, nseries,
        TargetTransform, NoTransform, MeanScale, LastScale,
