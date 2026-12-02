@@ -26,14 +26,16 @@ of changes to try.
 1. [Your first forecast](first.md): fit one model, forecast a week, and read the table.
 2. [Is the forecast any good?](accuracy.md): compare the model with two simple baselines on
    several past origins.
-3. Teaching the model about time: choose the features that carry the weekly rhythm.
-4. One step or many: let one model feed on its own forecasts, or fit one model per step.
+3. [Teaching the model about time](features.md): choose the features that carry the weekly
+   rhythm.
+4. [One step or many](horizons.md): let one model feed on its own forecasts, or fit one model
+   per step.
 5. Trends and seasons: remove a trend before the model sees it.
 6. Covariates and many series: use outside variables, and fit one model to a panel.
 7. How sure are we?: put an interval around each forecast.
 8. Improving and maintaining: tune the pipeline and update it with new data.
 
-Chapters 3 to 8 are still being written. They appear here as plain text until each page
+Chapters 5 to 8 are still being written. They appear here as plain text until each page
 exists.
 
 ## The data
@@ -45,8 +47,8 @@ without the earlier ones, and you can copy its blocks into a Julia session in or
 The series are synthetic and deterministic. Pseudo-noise such as `cos(i^2)` replaces random
 numbers, so you get the same numbers on every run.
 
-- **Daily.** One year of days, with a weekly pattern and a little noise. Chapters 1 and 2
-  use it, and so do the chapters that follow on features and horizons.
+- **Daily.** One year of days, with a weekly pattern and a little noise. Chapters 1 to 4
+  use it.
 - **Monthly.** Ten years of months, with a trend and a yearly season. It shows what a tree
   cannot do alone, in chapter 5.
 - **Covariates and a panel.** A series that follows an outside variable, and four series

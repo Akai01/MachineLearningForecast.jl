@@ -286,9 +286,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the docs build runs.
 - Documentation: the forecaster's guide, a tutorial for newcomers (`guide/index.md`, with
   chapter 1 `guide/first.md`, a first forecast with `Forecaster`, `fit` and `forecast`, and what
-  leakage means, and chapter 2 `guide/accuracy.md`, `SeasonalNaive` and naive baselines,
-  `backtest` with `initial` and `windows`, `mae`, `rmse`, `Mase` and `summarize`), with
-  examples the docs build runs.
+  leakage means, chapter 2 `guide/accuracy.md`, `SeasonalNaive` and naive baselines,
+  `backtest` with `initial` and `windows`, `mae`, `rmse`, `Mase` and `summarize`, chapter 3
+  `guide/features.md`, a gallery of the feature families and four feature sets scored with
+  `backtest`, and chapter 4 `guide/horizons.md`, `Recursive` against `Direct`, scores per step,
+  the `Lag` phase rule and the `Direct` horizon limit), with examples the docs build runs.
 
 ### Changed
 
