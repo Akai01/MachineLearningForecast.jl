@@ -284,6 +284,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `need(L)`, Conformal Seasonal Pools as five steps with formulas, what each method does not
   promise, and `crps`, `fair_crps`, `pinball_loss`, `Coverage` and `IntervalWidth`), with checks
   the docs build runs.
+- Documentation: the forecaster's guide, a tutorial for newcomers (`guide/index.md`, with
+  chapter 1 `guide/first.md`, a first forecast with `Forecaster`, `fit` and `forecast`, and what
+  leakage means, and chapter 2 `guide/accuracy.md`, `SeasonalNaive` and naive baselines,
+  `backtest` with `initial` and `windows`, `mae`, `rmse`, `Mase` and `summarize`), with
+  examples the docs build runs.
 
 ### Changed
 
