@@ -13,6 +13,10 @@ where they have one; the sources are listed under [References](../references.md)
 The pages of the section so far:
 
 - [Features](features.md): what the model sees at a row, for each feature.
+- [Strategies](strategies.md): the training pairs of `Recursive` and `Direct`, the forecast
+  step by step, the `Lag` rule and the trade-off between them.
+- [Transforms](transforms.md): what each target transform removes, why a tree needs them and
+  how forecasts are mapped back.
 
 ## Notation
 

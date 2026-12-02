@@ -39,7 +39,8 @@ column must not use information after the row it weights.
 forecast origin, so at horizon `h` it is `y[t0-k+1]` (`t0` is the index of the
 last observed value), not `y[target-k]`; `Lag(m)` is in phase with the target
 only when `h = 1 (mod m)`; use `Lag.(1:m)`, which holds an in-phase lag at every
-`h`, or [`Recursive`](@ref).
+`h`, or [`Recursive`](@ref). The rule is derived in
+[What the strategies compute](methods/strategies.md#The-Lag-phase-rule).
 
 **`Exogenous` and `backtest`.** A backtest uses the realised values of the
 covariates, so it scores ex-post forecasts (Hyndman & Athanasopoulos 2021,
@@ -103,27 +104,11 @@ window that comes after the training window.
 
 ## Choosing a strategy
 
-[`Recursive`](@ref) fits one model on one-step-ahead rows, where the lag
-features are the true past values. At forecast time it runs that model on its
-own earlier predictions, and any horizon can be forecast.
-
-[`Direct`](@ref) fits one model per step `1..max_horizon`. Model `i` predicts
-the target `i` steps ahead from the history at the forecast origin, so no
-prediction is fed back. It needs `max_horizon` models, cannot forecast past
-`max_horizon`, and every step sees the same target history, which is why the
-`Lag` convention above matters. On a panel, a series with fewer than
-`max_horizon` training rows trains only the step models it has rows for, and
-`fit` warns.
-
-Neither strategy is better in general. `Recursive` estimates one model
-efficiently but is biased when the one-step model is misspecified, and the
-errors it feeds back accumulate. `Direct` is more robust to such misspecification
-and to non-stationarity such as unit roots, and feeds nothing back, but estimates
-each horizon separately, which costs variance, and its forecasts at neighbouring
-steps need not be coherent (Marcellino, Stock & Watson 2006; Chevillon 2007; Ben
-Taieb et al. 2012). Empirically, iterated (`Recursive`) forecasts are often at
-least as accurate on stationary data (Marcellino, Stock & Watson 2006). Compare both with
-[`backtest`](@ref), or let [`tune`](@ref) search over `strategy`.
+[`Recursive`](@ref) fits one model on one-step-ahead rows and runs it on its own earlier
+predictions; [`Direct`](@ref) fits one model per step `1..max_horizon` and feeds nothing
+back. Neither is better in general: compare both with [`backtest`](@ref), or let
+[`tune`](@ref) search over `strategy`. [What the strategies compute](methods/strategies.md)
+has the training pairs, the `Lag` rule and the trade-off, with the sources.
 
 ## Probabilistic forecasts
 

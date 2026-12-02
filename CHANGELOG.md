@@ -270,6 +270,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Direct(n)` with `n` at most the fewest training rows among them.
 - Documentation: the mathematics of the features (`methods/features.md`), with checks the
   docs build runs.
+- Documentation: the mathematics of the strategies (`methods/strategies.md`: training pairs,
+  the forecast step by step, `Direct` anchors, the `Lag` phase rule, `ExogenousLag` limit) and of
+  the target transforms (`methods/transforms.md`), with checks the docs build runs.
 
 ### Changed
 
@@ -567,6 +570,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Documentation: a references page and the notation of the mathematics. The
   references moved there from the "Leakage and conventions" page, so the anchor
   `conventions/#References` is gone; link to `references/` instead.
+- Documentation: the comparison of `Recursive` and `Direct` moved from "Leakage and
+  conventions" to `methods/strategies.md`; the section "Choosing a strategy" keeps three lines
+  and a link.
 
 ### Removed
 
