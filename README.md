@@ -188,8 +188,9 @@ costs variance, and its forecasts at neighbouring steps need not be coherent
 iterated (`Recursive`) forecasts are often at least as accurate on stationary data
 (Marcellino, Stock & Watson 2006). Compare both with `backtest`.
 
-[Leakage and conventions](docs/src/conventions.md) compares the two strategies and lists
-the rules each feature, backtest and metric follows. The recipes for
+[What the strategies compute](docs/src/methods/strategies.md) compares the two strategies,
+and [Leakage and conventions](docs/src/conventions.md) lists the rules each feature,
+backtest and metric follows. The recipes for
 [custom features and transforms](docs/src/howto/features.md),
 [covariates](docs/src/howto/covariates.md), [evaluation](docs/src/howto/evaluation.md) and
 [updating a forecaster](docs/src/howto/updating.md) have their own pages.
@@ -264,8 +265,9 @@ traffic (hourly, the first 10 series, 6 windows of 24 steps; the means of ten se
 0.967 and 0.996), and 0.89 on M3 monthly (the 1088 series with at least 24 rows before the
 first origin, 3 windows of 18 steps, scored one series at a time) or 0.87 (all 1399 dated
 series as one panel, pooled). The draws of different steps are independent, so they are not
-paths. [Probabilistic forecasts](docs/src/probabilistic.md) explains the method, the levels,
-the random draws, the scores and our choices.
+paths. [Probabilistic forecasts](docs/src/probabilistic.md) explains the levels, the random
+draws, the scores and our choices, and [the conformal methods](docs/src/methods/conformal.md)
+give the formulas.
 
 `SplitConformal(holdout=c)` gives intervals and samples for any MLJ model: pass
 `intervals=SplitConformal(holdout=60)` to a `Forecaster`. The last 60 rows of each series
@@ -516,10 +518,7 @@ MIT. See [LICENSE](LICENSE).
 - **Box-Cox** and other power transforms as built-in `TargetTransform`s.
 - **Static features**: per-series constants given once, not repeated in
   `future`, and per-series encodings (a series-id feature).
-- **More history features**: expanding mean, exponentially weighted mean,
-  seasonal rolling statistics, rolling quantiles, and lags of exogenous columns.
-- **Prediction intervals around any model** (split conformal). Today only Conformal
-  Seasonal Pools, around the seasonal naive forecast.
+- **More history features**: expanding mean and seasonal rolling statistics.
 - **Model reuse**: access the feature matrix, fit several models in one call,
   and tested save/load.
 - `DirRec` strategy and continuous search spaces for tuning.

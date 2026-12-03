@@ -5,6 +5,7 @@ horizon step and per series, a scaled metric of your own, and the M5 way of scal
 that starts late. Each code block runs when the documentation is built, on small synthetic
 series. [Chapter 2 of the guide](../guide/accuracy.md) teaches how to read a score, and
 [the mathematics](../methods/evaluation.md) gives the formulas of the metrics and the folds.
+The sources are listed under [References](../references.md).
 
 The two baseline recipes use the daily series of the guide, with a weekly pattern.
 

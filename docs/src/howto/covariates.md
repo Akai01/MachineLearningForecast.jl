@@ -4,7 +4,8 @@ Recipes for a covariate: a column that is not the target, such as a price, a pro
 store size. The first one helps you pick the feature, and the others show it at work. Each code
 block runs when the documentation is built, and any MLJ regressor works in place of `model`.
 [Chapter 6 of the guide](../guide/covariates-panels.md) teaches
-the ideas, and [the mathematics](../methods/features.md#Covariates) gives the rules.
+the ideas, and [the mathematics](../methods/features.md#Covariates) gives the rules. The sources
+are listed under [References](../references.md).
 
 The recipes on one series use a daily series that follows a price, with a promotion
 every 14th day. It is the series of chapter 6: the price is known up to today, and the promotion

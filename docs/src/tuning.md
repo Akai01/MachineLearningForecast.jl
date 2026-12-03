@@ -49,7 +49,7 @@ test rows on a single series, so it avoids these problems there. On a panel the
 pooled frame is ordered by series, not by time, so score on a validation window
 or use `tune` instead. The 18-step forecasts on this page, for a trending
 panel, are outside the Bergmeir, Hyndman & Koo result. The references are
-listed in [Leakage and conventions](conventions.md).
+listed in [References](references.md).
 
 ## The search spaces
 

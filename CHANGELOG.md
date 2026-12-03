@@ -650,6 +650,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   aggregation conventions into links to `methods/evaluation.md`. The seasonality test in
   "The transform" of `models.md` uses the notation of `methods/transforms.md` (`acf`, `T`).
   No anchor is removed.
+- Documentation: the home page is a short landing page: what the package is, how to install
+  it, a quick start that runs when the docs are built (with a decision tree in place of
+  EvoTrees), the warning about `TimeSeriesCV` and `CV()` when you tune a base model with
+  MLJ, and a list of where to go by need (learn, do, understand, look up). The anchor
+  `index/#API-reference` is gone; the six API pages are linked under "Choose your path". The
+  how-to pages link their sources to the references page, and `tuning.md` links its sources
+  there instead of to "Leakage and conventions". The README links "What the strategies
+  compute" for the strategy comparison and the conformal methods page for the formulas, and
+  its Roadmap no longer lists the exponentially weighted mean, rolling quantiles, lags of
+  exogenous columns and split-conformal intervals, which exist.
 
 ### Removed
 
