@@ -3,11 +3,11 @@
 This page shows how to get prediction intervals and predictive samples from
 [`SplitConformal`](@ref) and [`ConformalSeasonalPool`](@ref), and how to score the result.
 It marks our own choices as ours. The formulas of the methods, the limits and the scores are
-on [the conformal page](methods/conformal.md). The code blocks are plain Julia and
-are not run when the documentation is built, except in [Intervals for any model](@ref),
-where all but two are run. Their output was produced with Julia 1.12.5, and the random draws
-can differ on other Julia versions (see [The draws and the random generator](@ref)).
-Sources are listed under [References](references.md).
+on [the conformal page](methods/conformal.md). Every code block runs when the documentation
+is built, and the output shown is what it prints; the sentences that quote an output are
+checked by assertions that the page hides. The random draws of CSP can differ on other Julia
+versions (see [The draws and the random generator](@ref)), so the assertions on them allow
+for that. Sources are listed under [References](references.md).
 
 The package gives probabilistic forecasts in two shapes. Conformal Seasonal Pools (CSP;
 Manokhin 2026) work around the seasonal naive forecast and train nothing. The next section
@@ -17,21 +17,21 @@ season; the rest of this page covers CSP.
 
 ## Intervals for any model
 
-The code blocks in this section are run when the documentation is built, and the output
-shown is what they print; the two plain blocks are marked. Any model can be the base model of
-a [`Forecaster`](@ref). The recipes build on each other: read them in order, or run the
-first block and the common case before the one you need. The series is monthly with 240
-rows, a yearly cycle and some noise (no randomness is involved in building it); the model is
-a small decision tree. `msg` runs a call that is expected to be refused and prints the
-message of the `ArgumentError`; `spec(c; kw...)` is the forecaster below with `holdout = c`:
+Any model can be the base model of a [`Forecaster`](@ref). The recipes build on each other:
+read them in order, or run the first block and the common case before the one you need. The
+series is monthly with 240 rows, a yearly cycle and some noise (no randomness is involved in
+building it); the model is a small decision tree. `msg` runs a call that is expected to be
+refused and prints the message of the `ArgumentError` (`errmsg` returns it); `spec(c; kw...)`
+is the forecaster below with `holdout = c`:
 
 ```@example sc
 using MachineLearningForecast, Dates, Random, Statistics
 using MLJDecisionTreeInterface: DecisionTreeRegressor
 
-msg(f) = try f(); println("(no error)") catch e
-    e isa ArgumentError ? println(e.msg) : rethrow()
+errmsg(f) = try f(); "(no error)" catch e
+    e isa ArgumentError ? e.msg : rethrow()
 end
+msg(f) = println(errmsg(f))
 
 t = collect(Date(2000, 1, 1):Month(1):Date(2019, 12, 1))
 y = [50 + 10 * sin(2π * i / 12) + sin(i^2) for i in 1:240]
@@ -39,7 +39,6 @@ df = (ds = t, y = y)
 model = DecisionTreeRegressor(max_depth = 4, rng = Random.Xoshiro(1))
 features = FeatureSet(Lag(1), Lag(12))
 
-# The forecaster of the common case, with holdout c and any other keyword.
 spec(c = 60; kw...) = Forecaster(model; features, freq = Month(1),
                                  intervals = SplitConformal(holdout = c), kw...)
 nothing
@@ -55,6 +54,9 @@ f = Forecaster(model; features, freq = Month(1),
                intervals = SplitConformal(holdout = 60))
 fitted = fit(f, df)
 fcast = forecast(fitted, 12; levels = (80, 95))
+plain_fcast = forecast(fit(Forecaster(model; features, freq = Month(1)), df), 12)
+@assert plain_fcast.y_hat != fcast.y_hat # hide
+@assert length(forecast_samples(fitted, 12).y_hat) == 12 * (60 - 12 + 1) # hide
 
 keys(fcast)
 ```
@@ -102,12 +104,15 @@ end
 
 The rows that a level and a horizon need are `need(L) + h - 1`, where `need(L)` is the
 number of errors the level needs. The rule makes the interval computable, it does not make
-it accurate: with `K` close to `need(L)` the interval is the sample minimum and maximum, and
-the coverage of one fit is random given its calibration set, with a standard deviation that
-falls slowly with `K` (our computation, printed below the table):
+it accurate: with `K` close to `need(L)` the interval is at or near the sample minimum and
+maximum, and the coverage of one fit is random given its calibration set, with a standard
+deviation that falls slowly with `K` (our computation for exchangeable errors, printed below
+the table):
 
 ```@example sc
 need(L) = cld(200, 100 - L) - 1
+
+@assert all((cell(fit(spec(c), df), L, h) == "ok") == (c - h + 1 >= need(L)) for c in (20, 60, 120), h in (1, 12), L in (80, 95, 99)) # hide
 
 println("rows needed:    80 %  90 %  95 %")
 for h in (1, 12, 24)
@@ -131,34 +136,37 @@ is the mean absolute error of one-step forecasts over 40 folds (the first has 20
 rows), for three values of `holdout` and without `intervals`:
 
 ```@example sc
+maes = Float64[]
 for c in (20, 60, 120)
     fc = Forecaster(model; features, freq = Month(1),
                     intervals = SplitConformal(holdout = c))
     bt = backtest(fc, df; horizon = 1, initial = 200, step = 1, metrics = (mae,))
-    mae_c = round(only(summarize(bt).mean); digits = 2)
-    println("holdout = ", lpad(c, 3), "  mae = ", mae_c)
+    push!(maes, only(summarize(bt).mean))
+    println("holdout = ", lpad(c, 3), "  mae = ", round(maes[end]; digits = 2))
 end
 plain = Forecaster(model; features, freq = Month(1))
 r_plain = backtest(plain, df; horizon = 1, initial = 200, step = 1, metrics = (mae,))
-println("no intervals   mae = ", round(only(summarize(r_plain).mean); digits = 2))
+mae_plain = only(summarize(r_plain).mean)
+@assert length(r_plain.forecasts.y) == 40 # hide
+@assert maximum(abs.(maes .- mae_plain)) < 0.15 * mae_plain # hide
+println("no intervals   mae = ", round(mae_plain; digits = 2))
 ```
 
-On this series the differences are small and within the noise of 40 one-step errors. In our
-simulations the point error rose with the share (mean squared error about 5 to 10 % higher
-at 50 % than at 25 to 33 %).
+On this series the differences are small and within the noise of 40 one-step errors.
 
-There is no default rule. Give each series at least `need(L) + h - 1` rows. For a start,
-take 20 to 30 % of the series, never fewer rows than that. In our simulations (`n = 240`,
-untuned trees, a short-memory series) that share gave a better interval score and a better
-point forecast than 50 % or more; coverage did not change. A trending series is not helped
-by any share: transform it first (see [A target transform](@ref)). The calibration costs
-about `holdout^2 / 2` predict rows per series under `Recursive`.
+There is no default rule. Make `holdout` at least `need(L) + h - 1`. For a start, take 20
+to 30 % of the series, but never fewer rows than that rule. The simulations behind this
+advice (the point error and the interval score by share) and the cost of the calibration,
+about `holdout^2 / 2` predict rows per series under `Recursive`, are in the docstring of
+[`SplitConformal`](@ref). A trending series is not helped by any share: transform it first
+(see [A target transform](@ref)).
 
 ### Several levels
 
 `levels` takes any number of levels in (1, 100). The columns follow the order you give, a
 level with a decimal part gets an underscore (`97.5` gives `lo_97_5`), and a fraction is
-refused. If a level is refused the message names the largest one, the first to fail:
+refused. If a level is refused, the message names it and the highest level that the errors
+support:
 
 ```@example sc
 f120 = Forecaster(model; features, freq = Month(1),
@@ -167,8 +175,12 @@ keys(forecast(fit(f120, df), 12; levels = (50, 80, 95, 97.5)))
 ```
 
 ```@example sc
-msg(() -> forecast(fitted, 12; levels = (80, 95, 99)))
-msg(() -> forecast(fitted, 12; levels = 0.95))
+m_high = errmsg(() -> forecast(fitted, 12; levels = (80, 95, 99)))
+m_fraction = errmsg(() -> forecast(fitted, 12; levels = 0.95))
+@assert occursin("levels=(99,)", m_high) && occursin("up to 96.00", m_high) # hide
+@assert occursin("percentage in (1, 100)", m_fraction) # hide
+println(m_high)
+println(m_fraction)
 ```
 
 ### Short and long horizons
@@ -180,6 +192,7 @@ older errors at every step: the step-1 interval of `forecast(fitted, 12)` is not
 ```@example sc
 short = forecast(fitted, 1; levels = (95,))
 long = forecast(fitted, 12; levels = (95,))
+@assert (short.lo_95[1], short.hi_95[1]) != (long.lo_95[1], long.hi_95[1]) # hide
 (h1 = round.((short.lo_95[1], short.hi_95[1]); digits = 2),
  h12 = round.((long.lo_95[1], long.hi_95[1]); digits = 2))
 ```
@@ -192,8 +205,12 @@ length(forecast(fitted, 60).y_hat)
 ```
 
 ```@example sc
-msg(() -> forecast(fitted, 53; levels = (80,)))
-msg(() -> forecast(fitted, 52; levels = (95,)))
+m_53 = errmsg(() -> forecast(fitted, 53; levels = (80,)))
+m_52 = errmsg(() -> forecast(fitted, 52; levels = (95,)))
+@assert length(forecast(fitted, 52; levels = (80,)).y_hat) == 52 # hide
+@assert occursin("at least 9", m_53) && m_52 != "(no error)" # hide
+println(m_53)
+println(m_52)
 ```
 
 ### Each refusal and its fix
@@ -222,6 +239,7 @@ fixes = [
      () -> keys(forecast(fit(spec(60; strategy = Direct(24)),
                              (ds = t[1:100], y = y[1:100])), 3))),
 ]
+@assert all(errmsg(bad) != "(no error)" for (_, bad, _) in fixes) # hide
 for (what, bad, fix) in fixes
     println("--- ", what)
     msg(bad)
@@ -258,6 +276,7 @@ ragged = (id = vcat(fill("A", 240), fill("B", 234), fill("C", 228)),
 a_aligned = forecast(fit(pf, aligned), 12).y_hat[1:3]
 a_ragged = forecast(fit(pf, ragged), 12).y_hat[1:3]
 
+@assert a_aligned != a_ragged # hide
 (aligned = round.(a_aligned; digits = 2), ragged = round.(a_ragged; digits = 2))
 ```
 
@@ -269,7 +288,9 @@ panel above:
 ```@example sc
 with_short = (id = vcat(aligned.id, fill("D", 60)), ds = vcat(aligned.ds, t[181:240]),
               y = vcat(aligned.y, y[181:240]))
-msg(() -> fit(pf, with_short))
+m_short = errmsg(() -> fit(pf, with_short))
+@assert occursin("id=\"D\"", m_short) # hide
+println(m_short)
 ```
 
 ### `Recursive` and `Direct`
@@ -285,7 +306,34 @@ keys(forecast(fitted_direct, 12; levels = (95,)))
 ```
 
 ```@example sc
-msg(() -> forecast(fitted_direct, 24; levels = (80,)))
+m_deep = errmsg(() -> forecast(fitted_direct, 24; levels = (80,)))
+@assert m_deep != "(no error)" && occursin("12", m_deep) # hide
+println(m_deep)
+```
+
+`D` is the deepest call, and the head fits `D` models, one per step. A smaller `D` is a
+cheaper fit with intervals for fewer steps. It does not change the interval of a step: the
+width of step 1 depends on the call, because a call of `h` steps uses the `holdout - h + 1`
+origins that have all `h` actuals, so a longer call uses fewer origins, as under
+`Recursive` (see [Short and long horizons](@ref)). The block prints the step-1 width of the
+95 % interval for calls of `h` steps, first at `h = 1` for the three `D`, then for
+`Direct(12)` at `h = 1, 3, 12`:
+
+```@example sc
+width_1 = Dict{Tuple{Int,Int},Float64}()
+for D in (1, 3, 12), h in (1, 3, 12)
+    h <= D || continue
+    fd = D == 12 ? fitted_direct : fit(spec(60; strategy = Direct(D)), df)
+    out_d = forecast(fd, h; levels = (95,))
+    @assert length(out_d.y_hat) == h && all(out_d.lo_95 .< out_d.y_hat .< out_d.hi_95) # hide
+    width_1[(D, h)] = out_d.hi_95[1] - out_d.lo_95[1]
+end
+@assert width_1[(1, 1)] ≈ width_1[(3, 1)] ≈ width_1[(12, 1)] # hide
+@assert width_1[(3, 3)] ≈ width_1[(12, 3)] # hide
+@assert width_1[(12, 1)] < width_1[(12, 3)] < width_1[(12, 12)] # hide
+
+(h1_for_D_1_3_12 = round.([width_1[(D, 1)] for D in (1, 3, 12)]; digits = 2),
+ D12_for_h_1_3_12 = round.([width_1[(12, h)] for h in (1, 3, 12)]; digits = 2))
 ```
 
 In our simulations the intervals under the two strategies covered alike (within 1 point) on
@@ -299,33 +347,52 @@ about `holdout * D`, which is linear in `holdout`.
 
 A tree does not extrapolate, so on a series with a trend its errors in the holdout are not
 the errors of the forecast. The series of this section has no trend on purpose; this one
-has. Without a transform the errors in the holdout are large and one-sided, so the interval
-is wide and still misses. `Difference(1)` fixes it. The rows below are backtest folds,
-scored on the 95 % level:
+has. Without a transform the interval is wide and still misses. `Difference(1)` fixes it
+here. The rows below are backtest folds, scored on the 95 % level:
 
 ```@example sc
 yt = [50 + 0.5i + 10 * sin(2π * i / 12) + sin(i^2) for i in 1:240]
 trend = (ds = t, y = yt)
 
+scores_by = Dict{String,Vector{Float64}}()
 for (name, fc) in (("no transform", spec(60)),
                    ("Difference(1)", spec(60; transform = Difference(1))))
     bt = backtest(fc, trend; horizon = 12, initial = 120, step = 12, levels = (95,),
                   metrics = (Coverage(95), IntervalWidth(95)))
     sm = summarize(bt)
+    scores_by[name] = sm.mean
     println(rpad(name, 14), "coverage ", round(sm.mean[1]; digits = 2),
             "  width ", round(sm.mean[2]; digits = 1))
 end
+@assert scores_by["no transform"][1] < 0.7 && scores_by["Difference(1)"][1] > 0.85 # hide
+@assert scores_by["no transform"][2] > 2 * scores_by["Difference(1)"][2] # hide
 ```
 
-In our simulations (known generating processes, no real-data check) a tree without a
-transform on a trend or a random walk with drift, with a holdout of half the series (`n` =
-240), covered 0.62 to 0.81 at the 95 % level at 1 to 12 steps, and 0.46 to 0.56 at 24
-steps (a random walk, `n` = 400, holdouts 63 and 183). Shorter holdouts covered more, and
-coverage fell as the holdout grew. With `Difference(1)` or `LastScale(12)` at the
-half-series holdout they covered 0.94 to 0.95 at one step and 0.89 to 0.96 at 12. The lower
+The intervals of a forecaster with a transform are on the original scale, and a panel
+takes one transform per series. This block forecasts the series above, and then a panel of
+two series made from it, with `Difference(1)`:
+
+```@example sc
+f_diff = spec(60; transform = Difference(1))
+fc_diff = forecast(fit(f_diff, trend), 12; levels = (80, 95))
+trend_panel = (id = repeat(["A", "B"], inner = 240), ds = repeat(t, 2),
+               y = vcat(yt, yt .+ 10))
+pd = Forecaster(model; features, freq = Month(1), id = :id, transform = Difference(1),
+                intervals = SplitConformal(holdout = 60))
+fc_panel = forecast(fit(pd, trend_panel), 12; levels = (95,))
+@assert all(fc_diff.lo_95 .< fc_diff.lo_80 .< fc_diff.y_hat .< fc_diff.hi_80 .< fc_diff.hi_95) # hide
+@assert fc_diff.lo_95[1] < fc_diff.y_hat[1] < fc_diff.hi_95[1] && abs(fc_diff.y_hat[1] - yt[end]) < 20 # hide
+@assert length(fc_panel.y_hat) == 24 && all(fc_panel.lo_95 .< fc_panel.y_hat .< fc_panel.hi_95) # hide
+
+(single = round.((fc_diff.lo_95[1], fc_diff.y_hat[1], fc_diff.hi_95[1]); digits = 1),
+ panel_keys = keys(fc_panel), panel_rows = length(fc_panel.y_hat))
+```
+
+The coverage of a tree without a transform on a trend or a random walk, and with
+`Difference(1)` or `LastScale(12)`, in our simulations, is in the "Limits" of the docstring
+of [`SplitConformal`](@ref), with the level shift that the holdout does not follow. The lower
 bound can fall below zero for positive data: the errors are added on the original scale, so
-clamp at zero yourself if that matters. A level shift in the holdout is not followed
-(measured without a transform).
+clamp at zero yourself if that matters.
 
 ### An error scale that follows the season
 
@@ -348,9 +415,10 @@ refusal = try fit(f_month, df); nothing catch e; e end
 println(refusal.msg)
 ```
 
-A daily series with a weekly season qualifies. It is quiet except on Thursday, where the noise
-is six times larger. Both methods use the same model and holdout, and the block prints the
-80 % widths of the next seven days, which start on a Sunday:
+A daily series with a weekly season qualifies. It is quiet except on Thursday, where the
+noise is six times larger. [The conformal page](methods/conformal.md#seasonal-conformal)
+prints the 80 % widths of the next week for this series. Here both methods are backtested
+on it, with the same model and holdout:
 
 ```@example sc
 dd = collect(Date(2021, 1, 1):Day(1):Date(2022, 12, 31))
@@ -358,34 +426,75 @@ dy = [20 + 3 * sin(2π * i / 7) + (mod(i, 7) == 0 ? 3.0 : 0.5) * sin(i^2) for i 
 daily = (ds = dd, y = dy)
 dmodel = DecisionTreeRegressor(max_depth = 4, rng = Random.Xoshiro(1))
 dfeat = FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek))
-function widths(iv)
-    f = fit(Forecaster(dmodel; features = dfeat, freq = Day(1), intervals = iv), daily)
-    o = forecast(f, 7; levels = (80,))
-    return o.ds, round.(o.hi_80 .- o.lo_80; digits = 2)
-end
-days7, w_plain = widths(SplitConformal(holdout = 100))
-_, w_season = widths(SeasonalConformal(holdout = 100, period = 7))
-@assert dayname(days7[1]) == "Sunday" && dayname(days7[5]) == "Thursday" # hide
-@assert maximum(w_plain) / minimum(w_plain) < 1.1 # hide
-@assert argmax(w_season) == 5 && maximum(w_season) / minimum(w_season) > 5 # hide
-@assert all(w_season[[1, 2, 3, 4, 6, 7]] .< w_plain[[1, 2, 3, 4, 6, 7]]) # hide
-(day = dayname.(days7), split = w_plain, seasonal = w_season)
+nothing
 ```
 
-`SplitConformal` gives Thursday about the same width as the other days. `SeasonalConformal`
-gives it more than five times the width of the narrowest day, and narrows the other days.
-To compare coverage, run both in a `backtest` and read `Coverage(80)` with `summarize`
-(plain block, not run):
+`SeasonalConformal` divides the errors by the scale of the weekday, the mean absolute
+difference `y[t] - y[t - 7]` of the rows before the holdout that fall on that weekday. The
+scales, from the formula of the conformal page:
 
-```julia
-for iv in (SplitConformal(holdout = 100), SeasonalConformal(holdout = 100, period = 7))
+```@example sc
+T0 = length(dy) - 100
+phase_scale(p) = mean(abs(dy[t] - dy[t - 7]) for t in 8:T0 if mod1(t, 7) == p)
+scales = phase_scale.(1:7)
+n_diff = count(t -> mod1(t, 7) == 2, 8:T0)
+quiet = scales[1:6]
+@assert dayname(dd[7]) == "Thursday" && argmax(scales) == 7 # hide
+@assert scales[7] > 4 * maximum(quiet) # hide
+@assert 1.05 < maximum(quiet) / minimum(quiet) < 1.25 # hide
+@assert sort(sortperm(quiet)[1:2]) == [2, 3] && dayname.(dd[2:3]) == ["Saturday", "Sunday"] # hide
+
+(weekday = dayname.(dd[1:7]), scale = round.(scales; digits = 2), differences = n_diff,
+ quiet_max_over_min = round(maximum(quiet) / minimum(quiet); digits = 2))
+```
+
+Thursday's scale is several times that of the other days, which is what the method is for.
+The six quiet days have the same noise, but their scales differ, because each is a mean of
+only about 90 differences of a bounded noise; the last entry prints how much. Each backtest
+fold below measures its own scales from its own rows, about 40 to 90 differences per weekday.
+
+The backtest has many folds (each weekday has one point per fold), and the coverage by
+weekday comes from `r.forecasts`:
+
+```@example sc
+function by_weekday(iv)
     fc = Forecaster(dmodel; features = dfeat, freq = Day(1), intervals = iv)
-    # many folds: one weekday rests on a seventh of the rows
     r = backtest(fc, daily; horizon = 7, initial = 400, step = 7, levels = (80,),
                  metrics = (Coverage(80), IntervalWidth(80)))
-    println(iv, "  ", summarize(r))
+    g = r.forecasts
+    inside = g.lo_80 .<= g.y .<= g.hi_80
+    by_day = [mean(inside[dayofweek.(g.ds) .== d]) for d in 1:7]
+    sm = summarize(r).mean
+    return (folds = length(unique(g.fold)), coverage_80 = round(sm[1]; digits = 2),
+            width_80 = round(sm[2]; digits = 2),
+            coverage_by_weekday = round.(by_day; digits = 2))
 end
+cov_split = by_weekday(SplitConformal(holdout = 100))
+cov_seasonal = by_weekday(SeasonalConformal(holdout = 100, period = 7))
+weekday_spread(c) = maximum(c.coverage_by_weekday) - minimum(c.coverage_by_weekday)
+@assert cov_split.folds == cov_seasonal.folds == 47 # hide
+@assert cov_split.coverage_by_weekday[4] < 0.5 && cov_seasonal.coverage_by_weekday[4] > 0.8 # hide
+@assert all(cov_split.coverage_by_weekday[[1, 2, 3, 5, 6, 7]] .> 0.8) # hide
+@assert weekday_spread(cov_seasonal) < weekday_spread(cov_split) # hide
+@assert minimum(cov_seasonal.coverage_by_weekday) < 0.7 # hide
+@assert abs(cov_split.coverage_80 - cov_seasonal.coverage_80) < 0.03 # hide
+@assert 1.3 < cov_seasonal.width_80 / cov_split.width_80 < 1.5 # hide
+@assert sort(sortperm(cov_seasonal.coverage_by_weekday)[1:2]) == [6, 7] # hide
+(weekdays = dayname.(1:7), split = cov_split, seasonal = cov_seasonal)
 ```
+
+`SplitConformal` covers Thursday far below 80 %, because its interval is as wide for the
+loud day as for the quiet ones, and covers every other day above 80 %. `SeasonalConformal`
+brings Thursday above 80 %, and the spread between the best and the worst weekday falls. The
+price is width: the overall coverage is about the same for the two methods, and the mean
+width of the seasonal intervals is about 40 % larger, because of Thursday. The coverage is
+also not even: Saturday and Sunday, two of the quiet days, fall clearly short of 80 %. Each
+weekday has 47 points here, so its coverage has a standard deviation of about 0.06. The
+rest is the scales of the quiet days. They are estimates, and Saturday and Sunday have the
+two smallest above although the noise is the same, so their intervals are too narrow. The
+noise is bounded, so a few percent of width moves the share of errors inside the interval a
+long way. A scale-based interval is to be judged over many series, not one; this is one
+series and one model, and the limits below apply.
 
 For `period = 1` the method is `SplitConformal`. It has no coverage guarantee either, and it
 does not repair a drift in the seasonal differences or a model that is biased in one phase;
@@ -413,17 +522,21 @@ out_x = forecast(fitted_x, 12; future, levels = (95,))
 ```
 
 ```@example sc
-msg(() -> forecast(fitted_x, 12; levels = (95,)))
+m_future = errmsg(() -> forecast(fitted_x, 12; levels = (95,)))
+@assert occursin("future", m_future) # hide
+println(m_future)
 ```
 
 ### Samples
 
-`forecast_samples` returns the error paths in long format. Sample `i` is the point forecast
-plus the errors of calibration origin `i` (1 is the oldest) at every step, so a sample is a
-path. There is no rng: the same call gives the same table.
+`forecast_samples` returns the error paths in long format: `h * K` rows per series. Sample `i`
+is the point forecast plus the errors of calibration origin `i` (1 is the oldest) at every
+step, so a sample is a path. There is no rng: the same call gives the same table.
 
 ```@example sc
 paths = forecast_samples(fitted, 12)
+@assert paths == forecast_samples(fitted, 12) && length(paths.y_hat) == 12 * 49 # hide
+@assert extrema(paths.sample) == (1, 60 - 12 + 1) # hide
 
 (keys(paths), length(paths.y_hat), extrema(paths.sample))
 ```
@@ -431,20 +544,18 @@ paths = forecast_samples(fitted, 12)
 A sum over steps, such as a yearly total, comes from adding the steps of each path:
 
 ```@example sc
-totals = [sum(paths.y_hat[paths.sample .== i]) for i in 1:49]
+totals = [sum(paths.y_hat[paths.sample .== i]) for i in 1:maximum(paths.sample)]
 total_95 = quantile(totals, [0.025, 0.975]; alpha = 0, beta = 0)
 
 (point = round(sum(forecast(fitted, 12).y_hat); digits = 1),
  interval_95 = round.(total_95; digits = 1))
 ```
 
-This is the least reliable use: the interval of a sum needs `K` well above `need(L)`. In our
-simulations the 12-step sums from the paths covered about 0.90 at the 95 % level for a
-short-memory series and for AR(0.9) with `K = 109` (0.84 for a linear model on a random
-walk, 0.56 to 0.60 for trees), against 0.50 to 0.83 for sums that treat the errors as
-independent. Use the paths, keep `K` high, and never add samples of different series by
-sample number: in a panel whose series end at different times, origin `i` is not the same
-timestamp in every series.
+This is the least reliable use: the interval of a sum needs `K` well above `need(L)`. The
+coverage of such sums in our simulations is in the docstring of [`SplitConformal`](@ref).
+Use the paths, keep `K` high, and never add samples of different series by sample number: in
+a panel whose series end at different times, origin `i` is not the same timestamp in every
+series.
 
 ### `backtest` with sample scores
 
@@ -457,6 +568,7 @@ r = backtest(f, df; horizon = 12, initial = 120, step = 3, levels = (95,),
              metrics = (mae, crps, fair_crps, pinball_loss, Coverage(95),
                         IntervalWidth(95)))
 s = summarize(r)
+@assert s.mean[2] > s.mean[3] # hide
 (metric = s.metric, mean = round.(s.mean; digits = 2))
 ```
 
@@ -467,6 +579,7 @@ to tell a shortfall of a few points from noise:
 
 ```@example sc
 rows = r.forecasts
+@assert length(unique(rows.fold)) == 37 # hide
 for step in (1, 6, 12)
     g = rows.step .== step
     inside = mean(rows.lo_95[g] .<= rows.y[g] .<= rows.hi_95[g])
@@ -478,8 +591,10 @@ A level the errors cannot support is refused before any fold is fitted:
 
 ```@example sc
 f40 = spec(40)
-msg(() -> backtest(f40, df; horizon = 12, initial = 140, step = 12, levels = (95,),
-                   metrics = (Coverage(95),)))
+m_bt = errmsg(() -> backtest(f40, df; horizon = 12, initial = 140, step = 12,
+                             levels = (95,), metrics = (Coverage(95),)))
+@assert occursin("calibration errors", m_bt) # hide
+println(m_bt)
 ```
 
 ### Tuning
@@ -523,14 +638,16 @@ has one.
 Use CSP for strongly seasonal data when training a model is not wanted. Use `SplitConformal`
 when a model forecasts better than the seasonal naive one, and `SeasonalConformal` when the
 error scale of that model follows the season (the section above). To compare them on your data, run
-the same `backtest` for both and read the scores with `summarize` (plain block, not run):
+the same `backtest` for both and read the scores with `summarize`:
 
-```julia
+```@example sc
 csp = ConformalSeasonalPool(12; freq = Month(1))
-for fc in (f, csp)
-    r = backtest(fc, df; horizon = 12, initial = 120, step = 12, levels = (95,),
-                 metrics = (crps, Coverage(95), IntervalWidth(95)))
-    println(summarize(r))
+for (name, fc) in (("SplitConformal", f), ("ConformalSeasonalPool", csp))
+    bt = backtest(fc, df; horizon = 12, initial = 120, step = 12, levels = (95,),
+                  metrics = (crps, Coverage(95), IntervalWidth(95)))
+    sm = summarize(bt)
+    cells = string.(sm.metric, " ", round.(sm.mean; digits = 2))
+    println(rpad(name, 22), join(cells, "  "))
 end
 ```
 
@@ -538,84 +655,92 @@ end
 
 | Call | With `SplitConformal` |
 |---|---|
-| `fit(f, data)` | Fits the head model on the rows before the holdout (a panel: before the earliest holdout start), forecasts from every origin in the holdout and stores the errors. There is no second fit on all rows. |
-| `forecast(f, h)` | `y_hat` is the head model's forecast from the full history, and it differs from that of the same forecaster without `intervals`. Never refused by the holdout rule (a `Direct` forecaster still refuses `h` beyond its `max_horizon`). |
-| `forecast(f, h; levels)` | Checks that the `K = holdout - h + 1` errors support the largest level, then reads type 6 quantiles of the error paths. |
-| `forecast_samples(f, h)` | `h * K` rows per series; `:sample = i` is calibration origin `i`. Refused if `h > holdout - 8`. |
 | `backtest(...)` | Every fold fits its own head on its own rows, so `y_hat` does not depend on `levels`. Levels, depth and row counts are checked before any fold is fitted. |
 | `tune(...)` | Candidates are ranked by head forecasts; `best_fitted` is the calibrated head of the best. A candidate that `fit` would refuse is recorded as failed. |
 
-The refusal messages are shown in [Each refusal and its fix](@ref); they are printed by the
-build, so they are the text the package throws. The arguments, the refusals and the limits
-are also in the docstring of [`SplitConformal`](@ref).
+The other calls are described in the sections above, and the refusal messages are shown in
+[Each refusal and its fix](@ref); they are printed by the build, so they are the text the
+package throws. The arguments, the refusals and the limits are also in the docstring of
+[`SplitConformal`](@ref).
 
 ### What `SplitConformal` does not promise
 
-The method has no coverage guarantee. Coverage is about `L` only when the calibration errors
-and the error of the published forecast are exchangeable, for example one step ahead from a
-well specified model with independent shocks on a long series. Time series are in general
-not exchangeable, and none of the known results gives a finite-sample guarantee for a head
-model. A trend, a level shift, a persistent series at long horizons and a season-dependent
-error scale are the known failures, and none gives a warning at run time. Measure coverage
-by step with `backtest`. [`SeasonalConformal`](@ref) addresses the last one and keeps the
-rest, with no guarantee of its own. The literature's guarantee, why it does not carry over and the
+The method has no coverage guarantee: coverage is about `L` when the calibration errors
+and the error of the published forecast are exchangeable, and time series in general are not.
+A trend, a level shift, a persistent series at long horizons and a season-dependent error
+scale are the known failures, and none gives a warning at run time. Measure coverage by step
+with `backtest`. [`SeasonalConformal`](@ref) addresses the last one and keeps the rest, with
+no guarantee of its own. The literature's guarantee, why it does not carry over and the
 limits are under [What the split conformal intervals do not guarantee](@ref sc-limits).
 
 ## A worked example
 
-A synthetic monthly series, eight years long, with a yearly cycle, a trend and some noise
-(no randomness is involved in building it):
+The sections from here on cover [`ConformalSeasonalPool`](@ref). They use one synthetic
+monthly series, eight years long, with a yearly cycle, a trend and some noise (no randomness
+is involved in building it), and an `errmsg` helper that returns the message of an
+`ArgumentError`:
 
-```julia
-using MachineLearningForecast, Dates, Statistics
+```@example pool
+using MachineLearningForecast, Dates, Random, Statistics
+
+errmsg(f) = try f(); "(no error)" catch e
+    e isa ArgumentError ? e.msg : rethrow()
+end
 
 t = collect(Date(2012, 1, 1):Month(1):Date(2019, 12, 1))
 y = [50 + 10 * sin(2π * i / 12) + 0.2i + sin(i^2) for i in 1:96]
 df = (ds = t, y = y)
+nothing
 ```
 
 `ConformalSeasonalPool(12; freq=Month(1))` builds a [`Forecaster`](@ref) whose season is 12
 steps long. `fit` trains nothing: it keeps each series' history. `forecast` with `levels`
 adds the interval columns:
 
-```julia
+```@example pool
 csp = ConformalSeasonalPool(12; freq = Month(1))
 fitted = fit(csp, df)
 fcast = forecast(fitted, 12; levels = (80, 95))
 
-keys(fcast)                          # (:ds, :y_hat, :lo_80, :hi_80, :lo_95, :hi_95)
-fcast.ds[1:3]                        # 2020-01-01, 2020-02-01, 2020-03-01
-round.(fcast.y_hat[1:3]; digits = 1) # [71.4, 76.5, 76.6]
-round.(fcast.lo_95[1:3]; digits = 1) # [56.0, 60.5, 61.0]
-round.(fcast.hi_95[1:3]; digits = 1) # [75.7, 80.5, 80.6]
+keys(fcast)
+```
+
+```@example pool
+first3(x) = round.(x[1:3]; digits = 1)
+@assert fcast.y_hat == y[85:96] # hide
+@assert all(fcast.lo_95 .< fcast.lo_80 .< fcast.y_hat .< fcast.hi_80 .< fcast.hi_95) # hide
+(ds = fcast.ds[1:3], lo_95 = first3(fcast.lo_95), y_hat = first3(fcast.y_hat),
+ hi_95 = first3(fcast.hi_95))
 ```
 
 `y_hat` is the seasonal naive forecast: each step repeats the value one season earlier. It
 is not the median of the draws. The interval columns come from 100 draws per step, which
-[`forecast_samples`](@ref) returns in long format, one row per step and draw:
+[`forecast_samples`](@ref) returns in long format, one row per step and draw. Reshaped to a
+matrix with a row per step, they show how far the median of the draws lies from `y_hat`:
 
-```julia
+```@example pool
 draws = forecast_samples(fitted, 12)
+by_step = permutedims(reshape(draws.y_hat, 100, 12))
+medians = vec(median(by_step; dims = 2))
+@assert length(draws.y_hat) == 12 * 100 && draws.sample[1:3] == [1, 2, 3] # hide
+@assert by_step[2, :] == draws.y_hat[101:200] # hide
+@assert count(medians .!= fcast.y_hat) >= 4 # hide
 
-keys(draws)                          # (:ds, :sample, :y_hat)
-length(draws.y_hat)                  # 1200 = 12 steps * 100 draws
-draws.sample[1:3]                    # [1, 2, 3]
-round.(draws.y_hat[1:3]; digits = 1) # [72.4, 70.4, 73.7], draws 1 to 3 of step 1
+(columns = keys(draws), rows = length(draws.y_hat), sample = draws.sample[1:3],
+ median_minus_y_hat = round.(medians .- fcast.y_hat; digits = 1))
 ```
 
 `backtest` scores forecasts of held-out windows. The metrics [`crps`](@ref),
 [`Coverage`](@ref) and [`IntervalWidth`](@ref) are scored on the fold's draws, and
 `levels` adds the interval columns to `forecasts`:
 
-```julia
+```@example pool
 r = backtest(csp, df; horizon = 12, windows = 3, levels = (95,),
              metrics = (mae, crps, Coverage(95), IntervalWidth(95)))
-
-keys(r.forecasts)   # (:fold, :origin, :step, :ds, :y, :y_hat, :lo_95, :hi_95)
 s = summarize(r)
-s.metric            # [:mae, :crps, :coverage_95, :interval_width_95]
-round.(s.mean; digits = 2)   # [2.3, 1.7, 0.89, 16.45]
-round.(s.std; digits = 2)    # [0.53, 0.29, 0.19, 2.6]
+@assert length(r.forecasts.y) == 36 && s.metric == [:mae, :crps, :coverage_95, :interval_width_95] # hide
+
+(keys(r.forecasts), s.metric, round.(s.mean; digits = 2), round.(s.std; digits = 2))
 ```
 
 The three folds of 12 steps give 36 held-out values: far too few to judge coverage. They
@@ -638,17 +763,35 @@ A level is a percentage in (1, 100): `levels=(80, 95)`. A fraction such as `0.95
 `ArgumentError` that names the fix, so it is never read as a 0.95 % interval. A single
 number (`levels=95`) is allowed; repeating a level is an error.
 
-```julia
-forecast(fitted, 12; levels = 0.95)
-# ArgumentError: an interval level is a percentage in (1, 100), got 0.95. Pass e.g. 95
-# for a 95% interval, not 0.95.
+```@example pool
+m_fraction = errmsg(() -> forecast(fitted, 12; levels = 0.95))
+m_twice = errmsg(() -> forecast(fitted, 12; levels = (95, 95)))
+@assert occursin("percentage in (1, 100)", m_fraction) && occursin("0.95", m_fraction) # hide
+@assert occursin("repeats a level", m_twice) # hide
+@assert keys(forecast(fitted, 12; levels = 95)) == (:ds, :y_hat, :lo_95, :hi_95) # hide
+println(m_fraction)
 ```
 
 `forecast` and `backtest` add `lo_<L>` and `hi_<L>` after `y_hat`, in the order the levels
-are given: `lo_80`, `hi_80`, `lo_95`, `hi_95`. A level with a decimal part uses an
-underscore: `99.5` gives `lo_99_5` and `hi_99_5`. A Float32 level counts as it prints
-(`Float32(99.9)` is 99.9). A level that would give the name of an existing column (for
-example a time column called `lo_95`) is an error.
+are given. A level with a decimal part uses an underscore, and a Float32 level counts as it
+prints (`Float32(99.9)` is 99.9):
+
+```@example pool
+(keys(forecast(fitted, 3; levels = (95, 80))),
+ keys(forecast(fitted, 3; levels = (99.5,))),
+ keys(forecast(fitted, 3; levels = Float32(99.9))))
+```
+
+A level that would give the name of an existing column, for example a time column called
+`lo_95`, is an error:
+
+```@example pool
+clash = (lo_95 = t, y = y)
+clash_fit = fit(ConformalSeasonalPool(12; freq = Month(1), time = :lo_95), clash)
+m_clash = errmsg(() -> forecast(clash_fit, 3; levels = 95))
+@assert occursin("would overwrite a column", m_clash) # hide
+nothing
+```
 
 The interval is the central one: the type 6 sample quantiles of the step's `B` draws at
 `(100 - L) / 200` and `(100 + L) / 200`, which is our choice (the paper names none). The
@@ -656,13 +799,15 @@ rule, the positions for 100 draws and the level above which the interval is the 
 and largest draw are under [Reading an interval from samples](@ref interval-quantile). For
 a level of 99 with 100 draws the interval is the range of the draws:
 
-```julia
+```@example pool
 f84 = fit(csp, (ds = t[1:84], y = y[1:84]))
 fc99 = forecast(f84, 12; levels = 99)
-keys(fc99)                  # (:ds, :y_hat, :lo_99, :hi_99)
-```
+d84 = forecast_samples(f84, 12)
+step_draws = [d84.y_hat[(100 * (k - 1) + 1):(100 * k)] for k in 1:12]
+@assert fc99.lo_99 == minimum.(step_draws) && fc99.hi_99 == maximum.(step_draws) # hide
 
-Here `fc99.lo_99` equals the minimum of the step's 100 draws, and `fc99.hi_99` the maximum.
+(keys(fc99), fc99.lo_99 == minimum.(step_draws), fc99.hi_99 == maximum.(step_draws))
+```
 
 ## The draws and the random generator
 
@@ -675,10 +820,19 @@ generator when it is built, and again for every series at every call. So:
 - the draws are reproducible on the same Julia version. For draws that also reproduce
   across versions, pass a `StableRNGs.StableRNG`;
 - a series' draws do not depend on which other series are fitted with it, or on the order
-  of the rows.
+  of the rows (shown under [Panels](#Panels)).
 
-```julia
-forecast_samples(f84, 12).y_hat == forecast_samples(f84, 12).y_hat   # true
+```@example pool
+rng = Random.Xoshiro(7)
+seeded = fit(ConformalSeasonalPool(12; freq = Month(1), rng), df)
+before = copy(rng)
+first_call = forecast_samples(seeded, 12).y_hat
+@assert first_call == forecast_samples(seeded, 12).y_hat # hide
+@assert rng == before # hide
+@assert first_call != draws.y_hat # hide
+
+(same_draws = first_call == forecast_samples(seeded, 12).y_hat,
+ generator_advanced = rng != before)
 ```
 
 Because every series (and every backtest fold) starts from its own copy of the same
@@ -694,14 +848,16 @@ size. Sharing a generator has two consequences:
   do not average out over folds as they would with independent draws. To see their size,
   run the backtest with several seeds:
 
-```julia
-using Random
-for seed in (1, 2, 3, 4, 5, 42)
-    c = ConformalSeasonalPool(12; freq = Month(1), rng = Xoshiro(seed))
+```@example pool
+seed_scores = map((1, 2, 3, 4, 5, 42)) do seed
+    c = ConformalSeasonalPool(12; freq = Month(1), rng = Random.Xoshiro(seed))
     rs = backtest(c, df; horizon = 12, windows = 3, metrics = (Coverage(95),))
-    println(seed, " ", round(only(summarize(rs).mean); digits = 3))
+    round(only(summarize(rs).mean); digits = 3)
 end
-# 1 0.917, 2 0.889, 3 0.917, 4 0.917, 5 0.917, 42 0.889
+@assert all(0.5 .<= seed_scores .<= 1.0) # hide
+@assert length(unique(seed_scores)) <= 4 # hide
+
+(seeds = (1, 2, 3, 4, 5, 42), coverage_95 = seed_scores)
 ```
 
 Horizons are drawn independently. The draws of step 1 and of step 2 with the same sample
@@ -710,65 +866,73 @@ over steps. The paper states the same limit (p. 12).
 
 ## Scores
 
-All of these take the actuals `y` and a matrix `S` whose row `i` holds the draws for
-`y[i]`. The long table of [`forecast_samples`](@ref) lists the draws of a step one after
-the other, so a matrix with a row per step is a reshape and a transpose. Here the first 84
-months are the training data and the last 12 months are held out:
+The scores of sampled forecasts take the actuals `y` and a matrix `S` whose row `i` holds
+the draws for `y[i]`; the formulas are under
+[The scores of sampled forecasts](@ref sample-scores). The long table of
+[`forecast_samples`](@ref) lists the draws of a step one after the other, so a matrix with a
+row per step is a reshape and a transpose. Here the first 84 months are the training data
+and the last 12 months are held out:
 
-```julia
+```@example pool
 actual = y[85:96]
 d = forecast_samples(f84, 12)
-S = permutedims(reshape(d.y_hat, 100, 12))   # 12 rows (steps), 100 columns (draws)
+S = permutedims(reshape(d.y_hat, 100, 12))
 
-round(crps(actual, S); digits = 2)             # 1.67
-round(fair_crps(actual, S); digits = 2)        # 1.64
-round(pinball_loss(actual, S); digits = 2)     # 0.94
-Coverage(95)(actual, S)                        # 1.0
-round(IntervalWidth(95)(actual, S); digits = 1) # 19.2
+scores = (crps = crps(actual, S), fair_crps = fair_crps(actual, S),
+          pinball_loss = pinball_loss(actual, S),
+          pinball_loss_3 = pinball_loss(actual, S; quantiles = (0.1, 0.5, 0.9)),
+          coverage_95 = Coverage(95)(actual, S), width_95 = IntervalWidth(95)(actual, S))
+@assert scores.fair_crps < scores.crps # hide
+@assert 0 <= scores.coverage_95 <= 1 && scores.width_95 > 0 # hide
+@assert scores.pinball_loss_3 ≈ mean(pinball_loss(actual, S; quantiles = (q,)) for q in (0.1, 0.5, 0.9)) # hide
+map(x -> round(x; digits = 2), scores)
 ```
 
-- [`crps`](@ref) is the CRPS (Gneiting & Raftery 2007) of the empirical distribution of
-  the draws, averaged over the rows. This plug-in form scores the `B` draws as issued, so
-  it is the one for verifying the forecast you give out (Zamo & Naveau 2018).
-- [`fair_crps`](@ref) uses the spread term over the `B (B - 1)` pairs of distinct draws
-  (Ferro, Richardson & Weigel 2008). Use it to compare forecasts with different numbers
-  of draws, or to score the distribution the draws come from. It needs `B >= 2`.
-  The plug-in `crps` is higher by about `E|X - X'| / (2B)`.
-- [`pinball_loss`](@ref) is the plain mean of the pinball loss over the quantiles
-  0.1, 0.2, ..., 0.9, the quantiles the paper reports (p. 8). It is not normalised: that
-  is our choice.
-- [`Coverage`](@ref) is the share of actuals inside the central interval. A calibrated
-  forecast scores near `level / 100`; higher is not better.
-- [`IntervalWidth`](@ref) is the mean width of the same interval. Compare widths only
-  between forecasts with similar coverage (Gneiting & Katzfuss 2014: calibration first,
-  then sharpness).
+`quantiles` takes any levels in (0, 1): the default `0.1:0.1:0.9` are the paper's, and
+`pinball_loss_3` is the mean of the three losses at 0.1, 0.5 and 0.9. Lower is better for
+`crps`, `fair_crps` and `pinball_loss`; for `Coverage` and `IntervalWidth` the reading is
+under [Coverage and width](methods/conformal.md#Coverage-and-width).
 
-Lower is better for `crps`, `fair_crps` and `pinball_loss`; a lower `IntervalWidth` is
-better only at similar coverage. These are
-the same numbers `backtest` computes. The `crps` above equals the one of the last fold in
-`r.scores`, because that fold trains on the same 84 months and draws from the same copy of
-the generator.
+These are the numbers `backtest` computes. The `crps` above equals the one of the last fold
+in `r.scores`, because that fold trains on the same 84 months and draws from the same copy
+of the generator. A closure such as `(y, S) -> pinball_loss(y, S; quantiles = ...)` is a
+point metric in `backtest`; to score other quantiles there, name the function and say that
+it takes samples:
+
+```@example pool
+import MachineLearningForecast: metric_inputs, Samples
+
+pinball_3(y, S) = pinball_loss(y, S; quantiles = (0.1, 0.5, 0.9))
+metric_inputs(::typeof(pinball_3)) = Samples()
+
+rq = backtest(csp, df; horizon = 12, windows = 3, metrics = (crps, pinball_3))
+last_fold = rq.scores.fold .== maximum(rq.scores.fold)
+@assert rq.scores.value[last_fold .& (rq.scores.metric .== :crps)] ≈ [scores.crps] # hide
+(metric = summarize(rq).metric, mean = round.(summarize(rq).mean; digits = 2))
+```
 
 In `backtest`, each sample score is computed on a fold's draws, pooled over all series of
-the fold. [`tune`](@ref) refuses these metrics. [`summarize`](@ref) reports the
-unweighted mean of the per-fold values. For `Coverage` and `IntervalWidth` that is not
-the same as the share or the mean over all rows of `forecasts` when folds have different
-numbers of rows, as in a ragged panel (next section). The pooled form is:
+the fold. [`tune`](@ref) refuses these metrics. [`summarize`](@ref) reports the unweighted
+mean of the per-fold values. For `Coverage` and `IntervalWidth` that is not the same as the
+share or the mean over all rows of `forecasts` when folds have different numbers of rows, as
+in a ragged panel (next section). The pooled form, for the single series of `r` above,
+where each fold has 12 rows and both agree:
 
-```julia
-f = r.forecasts
-mean(f.lo_95 .<= f.y .<= f.hi_95)    # share of all rows inside the interval
-mean(f.hi_95 .- f.lo_95)             # mean width over all rows
+```@example pool
+pooled = r.forecasts
+inside = mean(pooled.lo_95 .<= pooled.y .<= pooled.hi_95)
+@assert inside ≈ s.mean[3] && mean(pooled.hi_95 .- pooled.lo_95) ≈ s.mean[4] # hide
+
+width = mean(pooled.hi_95 .- pooled.lo_95)
+(share_inside = round(inside; digits = 3), mean_width = round(width; digits = 2))
 ```
-
-For the single series above both agree with `summarize`, since each fold has 12 rows.
 
 ## Panels
 
 With `id`, every series has its own pools and its own centre; no model is shared (the
 seasonal naive model has nothing to learn). Series may differ in length:
 
-```julia
+```@example pool
 yb = y .+ 100
 yc = [20 + 5 * cos(2π * i / 12) + 0.1i + cos(i^2) for i in 1:60]
 panel = (id = vcat(fill("A", 96), fill("B", 96), fill("C", 60)),
@@ -778,46 +942,62 @@ cp = ConformalSeasonalPool(12; freq = Month(1), id = :id)
 fp = fit(cp, panel)
 
 out = forecast(fp, 12; levels = 95)
-keys(out)                       # (:id, :ds, :y_hat, :lo_95, :hi_95)
-length(out.y_hat)               # 36 = 3 series * 12 steps
 dp = forecast_samples(fp, 12)
-keys(dp)                        # (:id, :ds, :sample, :y_hat)
-length(dp.y_hat)                # 3600 = 3 series * 12 steps * 100 draws
+@assert length(out.y_hat) == 36 && length(dp.y_hat) == 3600 # hide
+@assert out.y_hat[1:12] == fcast.y_hat # hide
+
+(forecast_columns = keys(out), forecast_rows = length(out.y_hat),
+ samples_columns = keys(dp), samples_rows = length(dp.y_hat))
 ```
 
 Series `B` is series `A` plus 100, and both have 96 values. They use the same random
 numbers, so their draws differ by 100, sample by sample (up to rounding). Series `A`
 also gets the draws it gets when fitted alone:
 
-```julia
+```@example pool
 a = dp.y_hat[dp.id .== "A"]
 b = dp.y_hat[dp.id .== "B"]
-b ≈ a .+ 100                                  # true
-a == forecast_samples(fitted, 12).y_hat       # true
+@assert b ≈ a .+ 100 && a == forecast_samples(fitted, 12).y_hat # hide
+
+(b_is_a_plus_100 = b ≈ a .+ 100, a_equals_alone = a == forecast_samples(fitted, 12).y_hat)
 ```
 
 This is the dependence described above. Do not sum `a` and `b` by sample number.
 
 A panel `backtest` pools the sample scores over all series of a fold, as it does for an
-unscaled point metric, so the series with large values dominate. If you need one score
-per series, coverage and width follow from `forecasts` (with `f` below,
-`g = f.id .== "C"; mean(f.lo_95[g] .<= f.y[g] .<= f.hi_95[g])`). A series backtested alone
-with the same fold origins gets the same draws as in the panel. With `initial`
-the folds are cut on the global time grid. Series `C` ends 36 months before the others,
-so it has fewer actuals in the folds:
+unscaled point metric, so the series with large values dominate. With `initial` the folds
+are cut on the global time grid. Series `C` ends 36 months before the others, so it has
+fewer actuals in the folds. A series backtested alone with the same fold origins gets the
+same draws as in the panel. If you need one score per series, coverage and width follow from
+`forecasts`:
 
-```julia
+```@example pool
 rp = backtest(cp, panel; horizon = 12, initial = 54, levels = 95,
               metrics = (Coverage(95), IntervalWidth(95)))
 f = rp.forecasts
-[count(==(k), f.fold) for k in unique(f.fold)]   # [30, 24, 24] rows per fold
-round.(summarize(rp).mean; digits = 3)           # [0.883, 14.739]
-round(mean(f.lo_95 .<= f.y .<= f.hi_95); digits = 3)   # 0.885
-round(mean(f.hi_95 .- f.lo_95); digits = 2)            # 14.48
+rows_per_fold = [count(==(k), f.fold) for k in unique(f.fold)]
+alone = backtest(ConformalSeasonalPool(12; freq = Month(1)), (ds = t, y = y);
+                 horizon = 12, initial = 54, levels = 95)
+@assert rows_per_fold == [30, 24, 24] # hide
+@assert alone.forecasts.lo_95 == f.lo_95[f.id .== "A"] # hide
+
+share_in(g) = mean(f.lo_95[g] .<= f.y[g] .<= f.hi_95[g])
+(rows_per_fold = rows_per_fold,
+ coverage_by_series = [id => round(share_in(f.id .== id); digits = 2)
+                       for id in ("A", "B", "C")])
 ```
 
-The unweighted mean of the fold values (0.883 and 14.739) differs from the pooled values
-(0.885 and 14.48).
+The unweighted mean of the fold values that `summarize` reports differs from the pooled
+values over all rows of `forecasts`, because the folds have different numbers of rows:
+
+```@example pool
+fold_mean = summarize(rp).mean
+pooled_panel = (mean(f.lo_95 .<= f.y .<= f.hi_95), mean(f.hi_95 .- f.lo_95))
+@assert abs(fold_mean[2] - pooled_panel[2]) > 0.1 # hide
+@assert fold_mean[1] != pooled_panel[1] # hide
+
+(summarize = round.(fold_mean; digits = 3), pooled = round.(pooled_panel; digits = 3))
+```
 
 ## Settings
 
@@ -830,8 +1010,37 @@ The unweighted mean of the fold values (0.883 and 14.739) differs from the poole
 | `samples` | 100 | draws per series and step |
 | `rng` | `Xoshiro(42)` | the generator, copied as described above |
 
-`AdaptiveWeight` and `FixedWeight` are public but not exported:
-`using MachineLearningForecast: FixedWeight`. The defaults are the paper's.
+`AdaptiveWeight` and `FixedWeight` are public but not exported. The defaults are the
+paper's. The block builds the forecaster with each keyword changed in turn, on the series
+above, and prints the width of the 95 % interval, averaged over the 12 steps:
+
+```@example pool
+using MachineLearningForecast: FixedWeight
+
+mean_width(; kw...) = begin
+    pool = ConformalSeasonalPool(12; freq = Month(1), kw...)
+    fc = forecast(fit(pool, df), 12; levels = 95)
+    mean(fc.hi_95 .- fc.lo_95)
+end
+variants = (default = (), only_residuals = (weight = FixedWeight(0.0),),
+            fixed_half = (weight = FixedWeight(0.5),),
+            only_season = (weight = FixedWeight(1.0),),
+            equal_weights = (recency = 0.0,), fast_decay = (recency = 0.05,),
+            short_calibration = (calibration = 0.25,), more_draws = (samples = 1000,))
+widths_by_setting = map(kw -> mean_width(; kw...), variants)
+@assert widths_by_setting.default == widths_by_setting.fixed_half # hide
+@assert widths_by_setting.only_residuals < widths_by_setting.default # hide
+@assert length(unique(values(widths_by_setting))) == length(variants) - 1 # hide
+
+map(w -> round(w; digits = 1), widths_by_setting)
+```
+
+On a series with at least three values at each position in the season, the adaptive weight
+is 0.5, so the default and `FixedWeight(0.5)` give the same draws, as the first and the third
+entry show. They differ when a position has one or two values; the weight is then 0.3 for
+the adaptive rule. With `FixedWeight(0.0)` the draws come from the residual pool alone, which
+here is narrower than the default, because the series trends and the seasonal pool holds old,
+lower values. With `FixedWeight(1.0)` they come from the seasonal pool alone.
 
 **Choosing `period`.** It is the number of steps of `freq` in one cycle: 12 for monthly
 data with a yearly cycle, 7 for daily data with a weekly cycle, 24 for hourly data with a
@@ -841,17 +1050,32 @@ is not used (`w = 0` with the default weight). A series needs at least `period +
 rows; with fewer, `fit` throws an `ArgumentError` that asks for at least `period + 1`
 rows. A panel skips such a series with a warning, so it gets no forecast and no intervals.
 
+```@example pool
+days = collect(Date(2022, 1, 1):Day(1):Date(2022, 4, 30))
+daily = (ds = days,
+         y = [20 + 3 * sin(2π * i / 7) + 0.5 * sin(i^2) for i in eachindex(days)])
+weekly = forecast(fit(ConformalSeasonalPool(7; freq = Day(1)), daily), 7; levels = 80)
+flat = forecast(fit(ConformalSeasonalPool(1; freq = Day(1)), daily), 7; levels = 80)
+short = errmsg(() -> fit(ConformalSeasonalPool(12; freq = Month(1)),
+                         (ds = t[1:12], y = y[1:12])))
+@assert weekly.y_hat == daily.y[(end - 6):end] && flat.y_hat == fill(daily.y[end], 7) # hide
+@assert occursin("at least 13 rows", short) # hide
+
+(period_7 = round.(weekly.y_hat[1:3]; digits = 1),
+ period_1 = round.(flat.y_hat[1:3]; digits = 1))
+```
+
 A series also needs enough values for the residual pool: with the default share, the pool
 holds `min(floor(T / 2), T - m)` differences (1 for `T = m + 1`, 8 for `T = 20` and
 `m = 12`). If the share is so small that `floor(calibration * T)` is 0, the forecast is an
 `ArgumentError` that names the step and the fix:
 
-```julia
+```@example pool
 cs = ConformalSeasonalPool(12; freq = Month(1), calibration = 0.01)
-forecast(fit(cs, df), 3; levels = 95)
-# ArgumentError: the residual pool for step 1 is empty: the last calibration=0.01 of the
-# 96 training values hold no seasonal difference y[t] - y[t - 12]. Raise calibration or
-# provide a longer series.
+empty_pool = errmsg(() -> forecast(fit(cs, df), 3; levels = 95))
+@assert occursin("residual pool for step 1 is empty", empty_pool) # hide
+@assert occursin("calibration=0.01", empty_pool) # hide
+println(empty_pool)
 ```
 
 A [`Forecaster`](@ref) built by hand accepts
@@ -860,14 +1084,25 @@ A [`Forecaster`](@ref) built by hand accepts
 `Recursive()` and no target transform. Other setups are refused with an error that names
 what to change; for any other model use [`SplitConformal`](@ref).
 
+```@example pool
+using MachineLearningForecast: PoolIntervals
+
+by_hand = Forecaster(SeasonalNaive(12); features = FeatureSet(Lag(12)), freq = Month(1),
+                     intervals = PoolIntervals(12))
+refused = errmsg(() -> Forecaster(SeasonalNaive(12); features = FeatureSet(Lag(12)),
+                                  freq = Month(1), transform = Difference(1),
+                                  intervals = PoolIntervals(12)))
+@assert occursin("needs no target transform", refused) # hide
+
+keys(forecast(fit(by_hand, df), 3; levels = 95))
+```
+
 ## What is not promised
 
-The method has no coverage guarantee. Its residual pool is motivated by split-conformal
-calibration (Papadopoulos et al. 2002), whose finite-sample guarantee needs exchangeable
-data; serially dependent or non-stationary series are not. The paper reports coverage as an
-empirical property (a mean of 0.89 at the nominal 0.95 on its benchmark), and that is its
-result on its data, not ours. The residual pool is not scaled by the series, the intervals
-repeat with the season and do not widen with the horizon, the seasonal pool holds old
-values, and the draws are not paths. Measure coverage on your data with `Coverage(95)` in a
+The method has no coverage guarantee: the finite-sample guarantee of split-conformal
+calibration, which motivates its residual pool, needs exchangeable data, and the paper
+reports coverage only as an empirical property of its benchmark. The intervals repeat with
+the season and do not widen with the horizon, the residual pool is not scaled by the series,
+and the draws are not paths. Measure coverage on your data with `Coverage(95)` in a
 `backtest`. The full list of limits is under
 [What Conformal Seasonal Pools do not promise](@ref csp-limits).

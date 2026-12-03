@@ -2,15 +2,34 @@
 
 This page states what the package guarantees against leakage, the conventions
 you need to know to read a forecast or a backtest score correctly, and how to
-choose between [`Recursive`](@ref) and [`Direct`](@ref). The [recipes](#Recipes)
-have their own pages.
+choose between [`Recursive`](@ref) and [`Direct`](@ref). The few code blocks run when the
+documentation is built, and the sentences that quote their output are checked by assertions
+that the page hides. The [recipes](#Recipes) have their own pages.
 
 ## What the package guarantees
 
 Every target-history feature
 ([`TargetFeature`](@ref MachineLearningForecast.TargetFeature)) uses only the
 target values strictly before the current row's target, so rolling windows and
-differences require `lag ≥ 1` and [`Lag`](@ref) requires `k ≥ 1`. A test
+differences require `lag ≥ 1` and [`Lag`](@ref) requires `k ≥ 1`; a feature that
+would read the current row is refused when it is built:
+
+```@example conv
+using MachineLearningForecast, Dates
+using MLJDecisionTreeInterface: DecisionTreeRegressor
+
+errmsg(f) = try f(); "(no error)" catch e
+    e isa ArgumentError ? e.msg : rethrow()
+end
+
+m_lag, m_roll = errmsg(() -> Lag(0)), errmsg(() -> RollingMean(7; lag = 0))
+@assert occursin("must be ≥ 1", m_lag) && occursin("leak", m_lag) # hide
+@assert occursin("must be ≥ 1", m_roll) && occursin("leakage", m_roll) # hide
+println(m_lag)
+println(m_roll)
+```
+
+A test also
 compares every built-in feature's training columns with its forecast-time
 values and rewrites the target from a row onward to check that earlier rows do
 not change. `backtest` fits each fold, including its target transform, on the
@@ -55,39 +74,86 @@ With `Exogenous`, supply in the held-out rows the covariate values that were ava
 the origin (a forecast, or a column shifted by at least the horizon, as in
 [the covariate recipes](howto/covariates.md#Shift-a-covariate-by-at-least-the-horizon)).
 
-**Panel `backtest`.** A fold does not score a series that has no rows up to the
-fold's origin, too few of them to train on (it is skipped with a warning), or
-no actuals after it, so the set of scored series can change from fold to fold.
-With `windows`, each series is cut at its own end, as in the M competitions. If
-the series are not aligned in calendar time, the training set of a fold can
-contain values from after another series' cutoff, a known pitfall of global
-models (Hewamalage, Ackermann & Bergmeir 2023). With `initial`, all series are
-cut at the same timestamp, which avoids it.
+**Panel `backtest`.** With `windows`, each series is cut at its own end, as in the M
+competitions. If the series are not aligned in calendar time, the training set of a fold can
+contain values from after another series' cutoff, a known pitfall of global models
+(Hewamalage, Ackermann & Bergmeir 2023). With `initial`, all series are cut at the same
+timestamp, which avoids it. A fold skips a series that has too few rows to train on, with a
+warning, so the set of scored series can change from fold to fold
+([the folds](methods/evaluation.md#The-folds)).
 
 **Gaps and missing values.** The package refuses a time column with gaps,
 duplicates or missing timestamps, and a target with `missing` or non-finite
 values. Fill them causally (forward fill, or the mean of past values) before
 fitting, because a fill that uses later values, such as interpolation, leaks.
-`Exogenous` columns may hold `NaN`, which reaches the model as a missing marker,
-but not `missing` or `±Inf`.
+`Exogenous` columns may hold `NaN`, which is passed to the model unchanged (whether the
+model reads it as missing depends on the model), but not `missing` or `±Inf`.
 
-**Aggregation of metrics.** Unscaled metrics pool the fold's rows; scaled
-metrics are per series, weighted by scored points; [`summarize`](@ref) gives the
-unweighted mean over folds. Scaled metrics are those whose
-[`metric_inputs`](@ref MachineLearningForecast.metric_inputs) is `Scaled()`, such as
-[`mase`](@ref) and [`rmsse`](@ref), or their callable forms [`Mase`](@ref) and
-[`Rmsse`](@ref). Scaled metrics follow Hyndman & Koehler
-(2006): each series' errors are divided by that series' own training-window
-naive error, then averaged over series (here weighted by scored points, our
-choice). One series with a constant training window has a zero scale, which
-makes that fold's score, and so its mean over folds in [`summarize`](@ref), `Inf`.
-Unscaled metrics are pooled across series, so on a panel they are dominated by the
-large-scale series; use a scaled metric to compare series of different scale.
-On intermittent series (many zeros), MAE-based measures, including MASE, can
-favour forecasts close to zero; the M5 competition used a squared-error scaled
-measure (RMSSE) for this reason (Makridakis, Spiliotis & Assimakopoulos 2022);
-use [`rmsse`](@ref) for such series. Both take the scale from the whole training
-window; for the M5 rule, which starts it at the first non-zero value, see
+The refusals and the causal fill, on a daily series of 90 rows (the blocks of this page share
+the imports and `errmsg` of the first). The message of each refusal names what was wrong:
+
+```@example conv
+t = collect(Date(2022, 1, 1):Day(1):Date(2022, 3, 31))
+y = [10 + 2 * sin(2π * i / 7) + 0.1 * cos(i^2) for i in 1:90]
+x = [i % 7 == 0 ? 1.0 : 0.0 for i in 1:90]
+f = Forecaster(DecisionTreeRegressor(max_depth = 3, rng = 1);
+               features = FeatureSet(Lag(1), Lag(7), Exogenous(:x)), freq = Day(1))
+
+keep = [1:40; 42:90]
+x_nan = [x[1:9]; NaN; x[11:90]]
+x_missing = Union{Missing,Float64}[x[1:9]; missing; x[11:90]]
+x_inf = [x[1:9]; Inf; x[11:90]]
+y_missing = Union{Missing,Float64}[y[1:39]; missing; y[41:90]]
+refusals = (
+    gap = errmsg(() -> fit(f, (ds = t[keep], y = y[keep], x = x[keep]))),
+    duplicate = errmsg(() -> fit(f, (ds = [t[1:39]; t[39]; t[41:90]], y = y, x = x))),
+    missing_target = errmsg(() -> fit(f, (ds = t, y = y_missing, x = x))),
+    nan_target = errmsg(() -> fit(f, (ds = t, y = [y[1:39]; NaN; y[41:90]], x = x))),
+    missing_covariate = errmsg(() -> fit(f, (ds = t, y = y, x = x_missing))),
+    inf_covariate = errmsg(() -> fit(f, (ds = t, y = y, x = x_inf))),
+    missing_time = errmsg(() -> fit(f, (ds = Union{Missing,Date}[missing; t[2:90]],
+                                        y = y, x = x))),
+)
+@assert occursin("gap", refusals.gap) && occursin("duplicate", refusals.duplicate) # hide
+@assert occursin("missing", refusals.missing_target) && occursin("NaN", refusals.nan_target) # hide
+@assert occursin("missing", refusals.missing_covariate) && occursin("Inf", refusals.inf_covariate) # hide
+@assert refusals.missing_time != "(no error)" && occursin("missing", refusals.missing_time) # hide
+foreach(println, values(refusals))
+```
+
+A `NaN` in an `Exogenous` column is accepted. You fill a hole in the target, which the
+package refuses, with the last value before it, which uses nothing from the future, and
+then the series fits and forecasts:
+
+```@example conv
+future = (ds = t[end] .+ Day.(1:3), x = [1.0, 0.0, 0.0])
+fit_nan = fit(f, (ds = t, y = y, x = x_nan))
+
+y_hole = [y[1:39]; NaN; y[41:90]]
+y_filled = accumulate((prev, v) -> isnan(v) ? prev : v, y_hole)
+@assert y_filled[40] == y[39] && y_filled[41:end] == y[41:end] # hide
+@assert length(forecast(fit_nan, 3; future).y_hat) == 3 # hide
+fc_nan = forecast(fit_nan, 3; future).y_hat
+fc_filled = forecast(fit(f, (ds = t, y = y_filled, x = x)), 3; future).y_hat
+@assert all(isfinite, fc_nan) && all(isfinite, fc_filled) # hide
+@assert all(abs.(fc_filled .- y[end]) .< 5) # hide
+(nan_covariate = round.(fc_nan; digits = 1), filled_target = round.(fc_filled; digits = 1))
+```
+
+**Aggregation of metrics.** Unscaled metrics pool the fold's rows, so on a panel the
+large-scale series dominate. Scaled metrics, those whose
+[`metric_inputs`](@ref MachineLearningForecast.metric_inputs) is `Scaled()` such as
+[`mase`](@ref) and [`rmsse`](@ref) (or their callable forms [`Mase`](@ref) and
+[`Rmsse`](@ref)), are computed per series on its own training window
+(Hyndman & Koehler 2006) and weighted by scored points (our choice); [`summarize`](@ref)
+gives the unweighted mean over folds. A series with a constant training window has a zero
+scale, which makes that fold's score, and so its mean over folds, `Inf`. On intermittent
+series MAE-based measures, `mase` included, can favour forecasts close to zero, and the M5
+competition used a squared-error scaled measure for this reason (Makridakis, Spiliotis &
+Assimakopoulos 2022): use `rmsse` there. The rules are in
+[From errors to one number](methods/evaluation.md#From-errors-to-one-number) and
+[Why scaled errors for a panel](methods/evaluation.md#Why-scaled-errors-for-a-panel); for
+the M5 rule, which starts the scale at the first non-zero value, see
 [the recipe](howto/evaluation.md#Scale-a-late-starting-series-the-M5-way).
 
 **Tuning base models with MLJ.** If you tune the base model with MLJ's
@@ -114,14 +180,13 @@ has the training pairs, the `Lag` rule and the trade-off, with the sources.
 ## Probabilistic forecasts
 
 [`SplitConformal`](@ref) (intervals around any model) and [`ConformalSeasonalPool`](@ref)
-(the seasonal naive forecast) with the `levels` keyword of [`forecast`](@ref) and
-[`backtest`](@ref) give intervals and predictive samples. Levels are percentages in (1,
-100), never fractions; `y_hat` stays the point forecast; the draws are reproducible on the
-same Julia version, and every series (and fold) starts from a copy of the same generator
-(`SplitConformal` has no generator: its samples are deterministic error paths);
-sample scores pool the rows of a fold; neither method has a coverage guarantee.
-[Probabilistic forecasts](probabilistic.md) gives the details, a worked example and the
-choices that are ours.
+(the seasonal naive forecast) give intervals and predictive samples with the `levels` keyword
+of [`forecast`](@ref) and [`backtest`](@ref). Levels are percentages in (1, 100), never
+fractions, `y_hat` stays the point forecast, samples of different series must never be
+combined by sample number (CSP draws them from copies of one generator, `SplitConformal`
+reads them from error paths), and neither method has a coverage guarantee.
+[Probabilistic forecasts](probabilistic.md) shows the calls and the choices that are ours;
+[what the interval methods compute](methods/conformal.md) has the formulas and the limits.
 
 ## Recipes
 

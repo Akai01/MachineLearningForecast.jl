@@ -617,7 +617,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   forecasts" to `methods/conformal.md`, which gives the formulas and the finite-sample
   guarantee of the literature with its exchangeability condition; the page keeps a short
   summary and a link for each. The simulation results of the `SplitConformal` limits stay
-  in its docstring, and the page keeps the results about a refit on all rows.
+  in its docstring, and the paragraph on a refit on all rows is on `methods/conformal.md`.
 - Documentation: the recipes for custom features and for covariates moved from "Leakage
   and conventions" to two how-to pages, "Add your own features and transforms"
   (`howto/features.md`, with a new recipe for a custom target transform) and "Work with
@@ -639,6 +639,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `#Scaling-from-the-first-non-zero-value-(the-M5-rule)`,
   `#Scores-per-horizon-step-and-per-series`, `#A-naive-forecaster-as-a-baseline` and
   `#A-seasonal-naive-forecaster-as-a-baseline` are gone; the recipes are renamed by task.
+- Documentation: every code block of "Probabilistic forecasts" now runs when the docs are
+  built, with the outputs printed instead of quoted in comments, and the page gains the
+  variants of the parameters (`Direct(D)` for several `D`, intervals with `Difference(1)` and
+  on a panel, the daily coverage of `SeasonalConformal` by weekday, `FixedWeight(0.5)`,
+  `recency`, `calibration` and `samples` of the pools, `pinball_loss` with other quantiles,
+  `period = 1` and `period = 7`). The sections "Scores" and "What is not promised" keep only
+  what is not on `methods/conformal.md`. "Leakage and conventions" runs its refusals for
+  leaky lags, gaps and missing values, and condenses the panel `backtest` and metric
+  aggregation conventions into links to `methods/evaluation.md`. The seasonality test in
+  "The transform" of `models.md` uses the notation of `methods/transforms.md` (`acf`, `T`).
+  No anchor is removed.
 
 ### Removed
 

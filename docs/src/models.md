@@ -101,10 +101,11 @@ For each series, from its training history only, three built-in
 1. **Level,** [`LastScale`](@ref)`(12)`. Divide the series by ``m``, the mean
    of its last 12 values, so every series is near 1 at its forecast origin.
 2. **Seasonal adjustment,** [`Deseasonalize`](@ref)`(12)`. The series is
-   seasonal if its autocorrelation at lag 12, ``r_{12}``, passes the 90% test
+   seasonal if its autocorrelation at lag 12, ``\mathrm{acf}_{12}``, passes the 90% test
    that the M4 competition's benchmarks use:
-   ``|r_{12}| > 1.645 \sqrt{(1 + 2 \sum_{k=1}^{11} r_k^2) / n}``
-   on ``n \ge 36`` points (every M3 training history has at least 48). A
+   ``|\mathrm{acf}_{12}| > 1.645 \sqrt{(1 + 2 \sum_{k=1}^{11} \mathrm{acf}_k^2) / T}``
+   on ``T \ge 36`` points (every M3 training history has at least 48); the
+   [test](methods/transforms.md#Seasonal-adjustment) is written out there. A
    seasonal series gets the classical multiplicative indices: each value is
    divided by its centred 2×12 moving average, these ratios are averaged by
    position in the year, and the 12 averages are normalised to mean 1. A
@@ -125,8 +126,8 @@ each series' own training history, refitted in every `backtest` fold, and the
 forecasts come back on the original scale.
 
 Positions in the year are counted from each series' first month, so the
-forecast for month ``n + j`` of a history of length ``n`` gets the index at
-position `mod1(n + j, 12)`. The log needs positive values: every M3 training
+forecast for month ``T + j`` of a history of length ``T`` gets the index at
+position `mod1(T + j, 12)`. The log needs positive values: every M3 training
 history is positive, and `LogRatio` and `Deseasonalize` throw an error naming
 the series and the value otherwise. A series with zeros or negative values
 needs a shift first.
