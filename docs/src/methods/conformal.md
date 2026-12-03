@@ -1,19 +1,21 @@
 # What the interval methods and the scores of samples compute
 
 A point forecast gives one number for each future row. An interval says how far the actual
-may lie from it, and a set of samples describes the whole distribution. The package has two
+may lie from it, and a set of samples describes the whole distribution. The package has three
 ways to produce them. `SplitConformal` measures the errors of any model on rows the model
-did not see and adds them to its forecast. `ConformalSeasonalPool` (CSP) trains nothing and
-draws around the seasonal naive forecast. Both end with a set of samples for each step,
-both read an interval from the samples with one quantile rule, and the scores of sampled
+did not see and adds them to its forecast; `SeasonalConformal` does the same for a
+series whose error scale follows the season. `ConformalSeasonalPool` (CSP) trains nothing and
+draws around the seasonal naive forecast. All end with a set of samples for each step,
+all read an interval from the samples with one quantile rule, and the scores of sampled
 forecasts (`crps`, `fair_crps`, `pinball_loss`, `Coverage`, `IntervalWidth`) read the same
-samples. This page writes down the rule, the two methods and the scores. The
+samples. This page writes down the rule, the methods and the scores. The
 [probabilistic page](../probabilistic.md) shows how to call them.
 
-Neither method has a coverage guarantee. A guarantee exists in the literature for a
+None of the methods has a coverage guarantee. A guarantee exists in the literature for a
 related procedure, under a condition that time series in general do not meet, and it is not a
 property
-of these methods: [What the split conformal intervals do not guarantee](@ref sc-limits) and
+of these methods: [What the split conformal intervals do not guarantee](@ref sc-limits),
+[What `SeasonalConformal` does not promise](@ref seasonal-limits) and
 [What Conformal Seasonal Pools do not promise](@ref csp-limits) say what is known and what
 is not. Each section cites its sources, which are listed under
 [References](../references.md). The symbols are those of the [notation](index.md#Notation),
@@ -375,6 +377,199 @@ lower mean squared error. On AR(0.9) at 12 steps the refit was worse (coverage 0
 points lower, interval score 5 to 13 % higher), and on trending or shifted series its
 coverage was mixed. It is a possible later type. These are simulation results, with the
 limits stated above, and not a property of the package.
+
+## [Seasonal conformal](@id seasonal-conformal)
+
+`SeasonalConformal(holdout = c, period = m)` keeps the head model and the error triangle of
+split conformal. It changes one thing: it divides each error by a scale that depends on
+the position in the season of the row the error forecasts. Where a series is noisy on
+one weekday and quiet on the others, `SplitConformal` gives every weekday the same
+interval width. This method gives the noisy weekday a wide interval and the others
+narrow ones.
+
+### The scale and the samples
+
+The series has ``T`` rows, the `holdout` is ``c`` and the season length is ``m``. The head
+model is trained on the rows before the holdout, ``1, \dots, T_0`` with ``T_0 = T - c``
+(a panel: before the common cutoff). The phase of row ``t`` is
+``\pi(t) = ((t-1) \bmod m) + 1``, its position in the season counted from the first row of
+the series. The scale of phase ``p`` is the mean absolute seasonal difference of the rows
+of that phase,
+
+```math
+s_p = \frac{1}{k_p} \sum_{\substack{m < t \le T_0 \\ \pi(t) = p}} \lvert y_t - y_{t-m} \rvert ,
+```
+
+where ``k_p`` is the number of those rows. The scale is read from the original ``y``,
+whatever the transform, and uses no row of the holdout. The errors ``e_{i,s}`` and the
+origins ``o_i`` are those of [split conformal](@ref split-conformal-errors). The error is
+standardised by the scale of the phase of the row it forecasts,
+
+```math
+u_{i,s} = \frac{e_{i,s}}{s_{\pi(o_i + s)}}, \qquad
+X_{i,s} = \hat y_{T+s \mid T} + s_{\pi(T+s)}\, u_{i,s}, \qquad i = 1, \dots, K.
+```
+
+Sample ``i`` is still one path over the steps, now rescaled to the phase of each step. The
+interval of level ``L`` is the type 6 interval of the ``K`` samples of the step, as in
+[Reading an interval from samples](@ref interval-quantile). Because ``s_{\pi(T+s)} > 0``,
+this is the forecast plus ``s_{\pi(T+s)}`` times the type 6 quantile of
+``u_{1,s}, \dots, u_{K,s}``. With ``m = 1`` there is one phase and the scale is set to 1, so
+the method equals `SplitConformal` exactly, also for a constant series.
+
+The block below builds a daily series with a quiet weekly pattern and one noisy weekday,
+Thursday, and fits both methods with the same model and ``c = 100``. It prints the 80 %
+widths of the seven forecast days, which start on a Sunday:
+
+```@example seas
+using MachineLearningForecast, Dates, Random, Statistics
+using MLJDecisionTreeInterface: DecisionTreeRegressor
+
+msg(f) = try f(); println("(no error)") catch e
+    e isa ArgumentError ? println(e.msg) : rethrow()
+end
+
+days = collect(Date(2021, 1, 1):Day(1):Date(2022, 12, 31))
+y = [20 + 3 * sin(2π * i / 7) + (mod(i, 7) == 0 ? 3.0 : 0.5) * sin(i^2) for i in eachindex(days)]
+data = (ds = days, y = y)
+T, c, m = length(y), 100, 7
+model = DecisionTreeRegressor(max_depth = 4, rng = Random.Xoshiro(1))
+spec(iv) = Forecaster(model; features = FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek)),
+                      freq = Day(1), intervals = iv)
+
+plain = fit(spec(SplitConformal(holdout = c)), data)
+seasonal = fit(spec(SeasonalConformal(holdout = c, period = m)), data)
+fp = forecast(plain, 7; levels = (80,))
+fs = forecast(seasonal, 7; levels = (80,))
+wp, ws = fp.hi_80 .- fp.lo_80, fs.hi_80 .- fs.lo_80
+@assert fp.y_hat ≈ fs.y_hat                             # the same head model
+@assert dayname(fs.ds[5]) == "Thursday" && argmax(ws) == 5
+@assert maximum(wp) / minimum(wp) < 1.1                 # one width for every weekday
+@assert maximum(ws) / minimum(ws) > 5                   # Thursday is five times as wide
+@assert ws[5] > maximum(wp)                             # and wider than any plain width
+@assert all(ws[[1, 2, 3, 4, 6, 7]] .< wp[[1, 2, 3, 4, 6, 7]])   # the other days narrower
+@assert dayname(fs.ds[1]) == "Sunday"
+(weekday = dayname.(fs.ds), split = round.(wp; digits = 2), seasonal = round.(ws; digits = 2))
+```
+
+`SplitConformal` gives every weekday nearly the same width, because it pools the errors of
+all weekdays. `SeasonalConformal` gives Thursday an interval more than five times as wide as
+the narrowest, and the quiet days narrower than before. Both use the same head model, so the
+forecasts `y_hat` are equal.
+
+**Check it.** The block recomputes the scales from the first ``T_0`` rows with the formula,
+rescales the error paths of `SplitConformal` by hand, and compares them with the samples
+and the intervals of the package:
+
+```@example seas
+T0 = T - c
+phase(t) = mod1(t, m)
+s = [mean(abs(y[t] - y[t - m]) for t in m+1:T0 if phase(t) == p) for p in 1:m]
+
+K = c - 7 + 1
+Xp = reshape(forecast_samples(plain, 7).y_hat, K, 7)        # X[i, s] of split conformal
+Xs = reshape(forecast_samples(seasonal, 7).y_hat, K, 7)
+for step in 1:7, i in 1:K
+    o = T0 + i - 1                                          # the row of origin i
+    e = Xp[i, step] - fp.y_hat[step]
+    u = e / s[phase(o + step)]
+    @assert Xs[i, step] ≈ fp.y_hat[step] + s[phase(T + step)] * u
+end
+for step in 1:7
+    @assert fs.lo_80[step] ≈ quantile(Xs[:, step], 0.1; alpha = 0, beta = 0)
+    @assert fs.hi_80[step] ≈ quantile(Xs[:, step], 0.9; alpha = 0, beta = 0)
+end
+@assert argmax(s) == 7 && s[7] > 5 * maximum(s[1:6])        # Thursday's scale
+round.(s; digits = 2)
+```
+
+The assertions fail for the usual slips. One is a scale taken from the wrong phase. Another
+is an error multiplied back by the scale of its own origin and not of the forecast row.
+A third is a scale that reads a row of the holdout, or a quantile of another type. The last
+line shows that the noisy phase has more than five times the scale of each other phase.
+
+### What is sourced and what is ours
+
+**What is sourced.** Dividing the held-out errors by an estimate of their spread, fitted on
+data the errors do not use, and multiplying the quantile back at the new point, is the
+locally weighted residual of Lei et al. (2018, Section 5.2). Their spread is fitted on the
+training split. Ours is also fixed before the errors exist: it reads only rows before the
+holdout.
+
+**What is our own.** The spread estimate is the mean absolute seasonal difference of the
+phase, a model-free proxy, and not Lei et al.'s fit to the model's residuals. The signed
+two-sided type 6 read of the standardised errors is ours, where Lei et al. use absolute
+errors and a symmetric band. So are the use at every step of a multi-step forecast and the
+rescaling of the error paths at fit. So are the refusal of a scale at or below ``10^{-9}``
+of the largest and the rule of 20 differences per phase below. One pool of ``K`` errors
+serves all phases at each step.
+
+**The alternative we did not take.** Conditioning on the phase instead keeps, at each step,
+only the errors of origins whose target has the phase of the forecast row. That is a
+Mondrian conformal predictor with the phase as the category. Shafer and Vovk (2008,
+Section 5.3.1) state the Mondrian model for online conformal prediction, so its split,
+per-step use here is our reading. It needs ``\operatorname{need}(L)`` errors in every phase,
+so a holdout of at least ``m \cdot \operatorname{need}(L)`` rows. In our simulations it was
+refused in a third (80 %) to two thirds (95 %) of the daily cells, and in three quarters
+to all of the monthly ones. The scale keeps all ``K`` errors, so it needs no more holdout
+rows than `SplitConformal` for a level.
+
+### How many rows it needs
+
+The scale of a phase is a mean of ``k_p`` differences, so a short series gives a noisy
+scale, and a noisy scale widens the intervals where the error scale is even. The package
+refuses a fit with fewer than 20 seasonal differences in any phase. That is
+``T_0 \ge 21m`` rows before the holdout, so a series of ``21m + c`` rows at least. The rule
+is ours and guards efficiency, not coverage. In our simulations the mean coverage stayed
+within 0.015 of ``L`` with 5, 10, 20 and 40 differences, measured at ``m = 12`` only. For
+``m = 7`` the rule needs 147 rows before the holdout, 247 in all with ``c = 100``. The
+refusal names the numbers and the fix:
+
+```@example seas
+short = (ds = days[1:200], y = y[1:200])
+refused = try fit(spec(SeasonalConformal(holdout = c, period = m)), short); false catch e; e isa ArgumentError && occursin("has 100", e.msg) end # hide
+@assert refused # hide
+msg(() -> fit(spec(SeasonalConformal(holdout = c, period = m)), short))
+```
+
+A phase whose scale is zero (a closed day, a constant series) is refused too, naming the
+phase. Monthly series seldom qualify: ``m = 12`` needs 252 rows before the holdout.
+For ``m = 1`` the rule does not apply.
+
+### [What `SeasonalConformal` does not promise](@id seasonal-limits)
+
+The method has no coverage guarantee, in the words of
+[What the split conformal intervals do not guarantee](@ref sc-limits). Coverage is about
+``L`` in each phase only when the standardised errors of the calibration origins and the
+standardised error of the forecast are exchangeable. Time series are in general not
+exchangeable, and the intervals are empirical, so none of the guarantees of the literature
+carries over. Every limit of split conformal remains. In particular it does not repair:
+
+- A drift in the seasonal differences, such as a random-walk level. It enters every phase
+  alike and flattens the ratio of the scales.
+- A multiplicative season with growth and constant noise, under `LastScale`. The unevenness
+  then comes from the transform. The scale reads the original ``y``, so it follows the growth
+  and not the noise, and the coverage stays as uneven as with `SplitConformal` (spread 0.33
+  against 0.35 in our run).
+- A phase that the model represents badly while the noise is even. The intervals then look
+  like those of `SplitConformal`.
+- An outlier among the rows before the holdout, which inflates the scale of its phase for good.
+- A nearly constant phase, such as an intermittent series with 90 % zeros. Use
+  `SplitConformal` there.
+- Intervals of whole paths and of sums over steps; `with_history` is refused, as for
+  `SplitConformal`.
+
+The numbers are from our simulations (known generating processes, `DecisionTreeRegressor`
+and EvoTrees, no real-data check), and the block above does not pin them. Take ``m = 7`` and
+80 %, with an error scale that depends on the weekday. The spread of coverage between the
+best and the worst weekday fell from 0.42 for `SplitConformal` to 0.02. The mean interval
+score was 0.89 times that of `SplitConformal`. Where the errors are the same in every phase it
+cost up to 4 % of interval score at ``m = 7`` (95 %). At ``m = 12`` with 20 differences per
+phase, the spread at 80 % fell from 0.32 to 0.38 down to 0.03 to 0.08. The interval score was
+0.82 to 1.01 times that of `SplitConformal`, and up to 9 % worse where the errors are even.
+With 40 differences per phase the interval score went down to 0.76 in the best case. The
+docstring of [`SeasonalConformal`](@ref) has the rest, including `Difference` and
+`LastScale`. Panels were not simulated.
 
 ## [Conformal Seasonal Pools](@id csp-algorithm)
 

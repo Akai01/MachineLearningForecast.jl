@@ -5,19 +5,20 @@ This page shows how to get prediction intervals and predictive samples from
 It marks our own choices as ours. The formulas of the methods, the limits and the scores are
 on [the conformal page](methods/conformal.md). The code blocks are plain Julia and
 are not run when the documentation is built, except in [Intervals for any model](@ref),
-where all but one are run. Their output was produced with Julia 1.12.5, and the random draws
+where all but two are run. Their output was produced with Julia 1.12.5, and the random draws
 can differ on other Julia versions (see [The draws and the random generator](@ref)).
 Sources are listed under [References](references.md).
 
 The package gives probabilistic forecasts in two shapes. Conformal Seasonal Pools (CSP;
 Manokhin 2026) work around the seasonal naive forecast and train nothing. The next section
-shows [`SplitConformal`](@ref), which gives intervals around any model; the rest of this
-page covers CSP.
+shows [`SplitConformal`](@ref), which gives intervals around any model, and
+[`SeasonalConformal`](@ref), which is `SplitConformal` for an error scale that follows the
+season; the rest of this page covers CSP.
 
 ## Intervals for any model
 
 The code blocks in this section are run when the documentation is built, and the output
-shown is what they print; the one plain block is marked. Any model can be the base model of
+shown is what they print; the two plain blocks are marked. Any model can be the base model of
 a [`Forecaster`](@ref). The recipes build on each other: read them in order, or run the
 first block and the common case before the one you need. The series is monthly with 240
 rows, a yearly cycle and some noise (no randomness is involved in building it); the model is
@@ -326,6 +327,71 @@ bound can fall below zero for positive data: the errors are added on the origina
 clamp at zero yourself if that matters. A level shift in the holdout is not followed
 (measured without a transform).
 
+### An error scale that follows the season
+
+`SplitConformal` pools the errors of all seasons. If the series is noisy in one phase and
+quiet in the others, every phase gets about the same width, and the coverage is uneven.
+`SeasonalConformal(holdout = c, period = m)` divides each error by the mean absolute
+seasonal difference of its phase. It multiplies the quantile back by the scale of the
+forecast's phase ([the maths](methods/conformal.md#seasonal-conformal)). The head model, the
+holdout and every call are those of `SplitConformal`.
+
+It needs at least 20 seasonal differences in every phase, so `21 * period` rows before the
+holdout. The monthly series of this page has 180 rows before a holdout of 60. For
+`period = 12` it needs 252, so the fit is refused and the message names the fix:
+
+```@example sc
+f_month = Forecaster(model; features, freq = Month(1),
+                     intervals = SeasonalConformal(holdout = 60, period = 12))
+refusal = try fit(f_month, df); nothing catch e; e end
+@assert refusal isa ArgumentError && occursin("has 180", refusal.msg) && occursin("252 rows before the holdout", refusal.msg) # hide
+println(refusal.msg)
+```
+
+A daily series with a weekly season qualifies. It is quiet except on Thursday, where the noise
+is six times larger. Both methods use the same model and holdout, and the block prints the
+80 % widths of the next seven days, which start on a Sunday:
+
+```@example sc
+dd = collect(Date(2021, 1, 1):Day(1):Date(2022, 12, 31))
+dy = [20 + 3 * sin(2π * i / 7) + (mod(i, 7) == 0 ? 3.0 : 0.5) * sin(i^2) for i in eachindex(dd)]
+daily = (ds = dd, y = dy)
+dmodel = DecisionTreeRegressor(max_depth = 4, rng = Random.Xoshiro(1))
+dfeat = FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek))
+function widths(iv)
+    f = fit(Forecaster(dmodel; features = dfeat, freq = Day(1), intervals = iv), daily)
+    o = forecast(f, 7; levels = (80,))
+    return o.ds, round.(o.hi_80 .- o.lo_80; digits = 2)
+end
+days7, w_plain = widths(SplitConformal(holdout = 100))
+_, w_season = widths(SeasonalConformal(holdout = 100, period = 7))
+@assert dayname(days7[1]) == "Sunday" && dayname(days7[5]) == "Thursday" # hide
+@assert maximum(w_plain) / minimum(w_plain) < 1.1 # hide
+@assert argmax(w_season) == 5 && maximum(w_season) / minimum(w_season) > 5 # hide
+@assert all(w_season[[1, 2, 3, 4, 6, 7]] .< w_plain[[1, 2, 3, 4, 6, 7]]) # hide
+(day = dayname.(days7), split = w_plain, seasonal = w_season)
+```
+
+`SplitConformal` gives Thursday about the same width as the other days. `SeasonalConformal`
+gives it more than five times the width of the narrowest day, and narrows the other days.
+To compare coverage, run both in a `backtest` and read `Coverage(80)` with `summarize`
+(plain block, not run):
+
+```julia
+for iv in (SplitConformal(holdout = 100), SeasonalConformal(holdout = 100, period = 7))
+    fc = Forecaster(dmodel; features = dfeat, freq = Day(1), intervals = iv)
+    # many folds: one weekday rests on a seventh of the rows
+    r = backtest(fc, daily; horizon = 7, initial = 400, step = 7, levels = (80,),
+                 metrics = (Coverage(80), IntervalWidth(80)))
+    println(iv, "  ", summarize(r))
+end
+```
+
+For `period = 1` the method is `SplitConformal`. It has no coverage guarantee either, and it
+does not repair a drift in the seasonal differences or a model that is biased in one phase;
+the limits are under
+[What `SeasonalConformal` does not promise](@ref seasonal-limits).
+
 ### Exogenous inputs
 
 With an [`Exogenous`](@ref) feature `forecast` needs `future`, as it does without intervals.
@@ -455,7 +521,8 @@ has one.
 | Coverage | no guarantee | no guarantee |
 
 Use CSP for strongly seasonal data when training a model is not wanted. Use `SplitConformal`
-when a model forecasts better than the seasonal naive one. To compare them on your data, run
+when a model forecasts better than the seasonal naive one, and `SeasonalConformal` when the
+error scale of that model follows the season (the section above). To compare them on your data, run
 the same `backtest` for both and read the scores with `summarize` (plain block, not run):
 
 ```julia
@@ -490,7 +557,8 @@ well specified model with independent shocks on a long series. Time series are i
 not exchangeable, and none of the known results gives a finite-sample guarantee for a head
 model. A trend, a level shift, a persistent series at long horizons and a season-dependent
 error scale are the known failures, and none gives a warning at run time. Measure coverage
-by step with `backtest`. The literature's guarantee, why it does not carry over and the
+by step with `backtest`. [`SeasonalConformal`](@ref) addresses the last one and keeps the
+rest, with no guarantee of its own. The literature's guarantee, why it does not carry over and the
 limits are under [What the split conformal intervals do not guarantee](@ref sc-limits).
 
 ## A worked example

@@ -80,6 +80,8 @@ The sources cited across these pages, in alphabetical order. A page cites a sour
 - Pesaran, M. H., & Timmermann, A. (2007). Selection of estimation window in the
   presence of breaks. *Journal of Econometrics*, 137(1), 134–161.
   <https://doi.org/10.1016/j.jeconom.2006.03.010>
+- Shafer, G., & Vovk, V. (2008). A tutorial on conformal prediction. *Journal of
+  Machine Learning Research*, 9, 371–421. <https://jmlr.org/papers/v9/shafer08a.html>
 - Vovk, V., Petej, I., Nouretdinov, I., Manokhin, V., & Gammerman, A. (2020).
   Computationally efficient versions of conformal predictive distributions.
   *Neurocomputing*, 397, 292–308. <https://doi.org/10.1016/j.neucom.2019.10.110>

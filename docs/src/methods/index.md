@@ -22,9 +22,9 @@ The pages of the section so far:
   the scaled errors, the folds of `initial` and `windows`, and how the errors of a panel and
   of the folds become one number.
 - [Conformal methods and scores](conformal.md): the quantile rule of the intervals, split
-  conformal and Conformal Seasonal Pools step by step, what each does not promise, and the
-  scores of sampled forecasts (`crps`, `fair_crps`, `pinball_loss`, `Coverage`,
-  `IntervalWidth`).
+  conformal, seasonal conformal and Conformal Seasonal Pools step by step, what each does
+  not promise, and the scores of sampled forecasts (`crps`, `fair_crps`, `pinball_loss`,
+  `Coverage`, `IntervalWidth`).
 
 ## Notation
 

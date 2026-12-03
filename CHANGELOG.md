@@ -18,7 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   period` rows before the holdout) and a non-zero scale in every phase, and refuses
   otherwise with a pointer to `SplitConformal`; `period = 1` equals `SplitConformal`. No
   coverage guarantee. The error message for an `intervals` value of another type now lists
-  `SeasonalConformal`.
+  `SeasonalConformal`. The methods page has its maths and a checked example, and the
+  probabilistic page a recipe.
 - `ExogenousLag(col, k)` (exported): the covariate `col` `k >= 1` steps before the row being
   forecast, `x_{t-k}` (`k = 1` is the latest value, at the origin), column
   `<col>_lag_<k>`. For a covariate known only up to the origin (a competitor's price,

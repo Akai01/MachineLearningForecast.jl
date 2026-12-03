@@ -270,6 +270,9 @@ measure the model's own errors, the forecast comes from the model fitted without
 the errors give `lo_<L>`/`hi_<L>` columns, error paths for `forecast_samples`, and sample
 scores in `backtest`. It works with any model, features, strategy, transform and panel,
 and it refuses a level the errors cannot support. It has no coverage guarantee either.
+`SeasonalConformal(holdout=c, period=m)` is the same for a series whose error scale depends on
+the season: it divides the errors by the mean absolute seasonal difference of each phase, and it
+has no coverage guarantee either.
 [The usage guide](docs/src/probabilistic.md#intervals-for-any-model) has a recipe for each
 use.
 

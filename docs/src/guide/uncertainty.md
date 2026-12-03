@@ -128,7 +128,9 @@ below 0.95, as a failure or a success.
     the intervals here are a variant that has no such guarantee even then. A trend or a level
     shift can break the coverage. A persistent series, one that stays close to its last value,
     can fall short at long horizons. Errors whose spread changes with the season make the
-    coverage uneven across the season. Nothing warns you at run time, so measure coverage on
+    coverage uneven across the season. [`SeasonalConformal`](@ref) divides the errors by a
+    scale for each position in the season. The [probabilistic page](../probabilistic.md#An-error-scale-that-follows-the-season)
+    shows when that helps. Nothing warns you at run time, so measure coverage on
     your own data, over many origins.
     [What the split conformal intervals do not guarantee](@ref sc-limits) lists what is known.
 
