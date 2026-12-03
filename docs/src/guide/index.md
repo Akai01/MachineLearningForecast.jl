@@ -57,7 +57,9 @@ numbers, so you get the same numbers on every run.
 ## Recipes for a task
 
 When you know what you want to do, the how-to recipes show it step by step: [add your own
-features and transforms](../howto/features.md), and [work with covariates](../howto/covariates.md).
+features and transforms](../howto/features.md), [work with covariates](../howto/covariates.md),
+[evaluate a forecaster](../howto/evaluation.md), and [update a forecaster and choose what it
+learns from](../howto/updating.md).
 
 ## Where the reasons are
 

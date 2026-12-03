@@ -374,9 +374,9 @@ for each step. The page adds these symbols:
 
 The weights need a model that takes them. The tree used elsewhere on this site declares no
 weight support, so the examples use a weighted mean, the model of the
-[home page](../index.md#Training-set-controls), here also keeping what it is given. The
-block sets up this model and a helper that returns the weights that each model of a fit
-received. It reuses the twelve days of the first block.
+[updating recipes](../howto/updating.md#Choose-which-rows-the-models-learn-from), here also
+keeping what it is given. The block sets up this model and a helper that returns the weights
+that each model of a fit received. It reuses the twelve days of the first block.
 
 ```@example strat
 using Statistics
@@ -488,9 +488,9 @@ after the shift and the cap: under `Direct` they change with the step.
 without rescaling. The column is yours, so the package cannot check what it was built from:
 a weight that uses information from after its row leaks that information into the fit.
 
-The home page shows how to choose the halflife and the cap with `tune` ([Training-set
-controls](../index.md#Training-set-controls)). The checks below are about what the formulas
-say.
+The updating recipes show how to choose the halflife and the cap with `tune` ([Follow a
+change of level](../howto/updating.md#Follow-a-change-of-level)). The checks below are
+about what the formulas say.
 
 **Check it.** The first block takes `Recency(3)` on the twelve days. With `Lag(1)` there are
 eleven pairs, with the ages ``10, \dots, 0``. It builds the raw weights from the formula, scales

@@ -627,6 +627,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `#A-parent-aggregate-as-a-covariate` and `#A-covariate-shifted-by-at-least-the-horizon`
   are gone; the recipes are renamed by task. The text on `ExogenousLag` is
   corrected: it counts back from the origin, as `Lag` does, under `Direct` only.
+- Documentation: the recipes for evaluation moved from "Leakage and conventions" to a how-to
+  page, "Evaluate a forecaster" (`howto/evaluation.md`), and the sections "Forecast from newer
+  data without refitting" and "Training-set controls" moved from the home page to "Update a
+  forecaster and choose what it learns from" (`howto/updating.md`). The recipes now run when
+  the docs are built, and the pages add a metric of your own, the M5 scaling run in a backtest,
+  and the weights and `max_rows` with other halflives and a decision tree. The anchors
+  `index/#Forecast-from-newer-data-without-refitting`, `index/#Training-set-controls` and
+  its subsections (`#Recency-and-max_rows`, `#A-panel-with-a-dominant-series`,
+  `#Your-own-weights`, `#Direct,-intervals-and-transforms`) and, in `conventions/`,
+  `#Scaling-from-the-first-non-zero-value-(the-M5-rule)`,
+  `#Scores-per-horizon-step-and-per-series`, `#A-naive-forecaster-as-a-baseline` and
+  `#A-seasonal-naive-forecaster-as-a-baseline` are gone; the recipes are renamed by task.
 
 ### Removed
 

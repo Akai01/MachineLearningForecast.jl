@@ -1,12 +1,9 @@
 # Leakage and conventions
 
 This page states what the package guarantees against leakage, the conventions
-you need to know to read a forecast or a backtest score correctly, how to
-choose between [`Recursive`](@ref) and [`Direct`](@ref), and recipes for
-evaluation. The recipes for [features](howto/features.md) and
-[covariates](howto/covariates.md) have their own pages.
-The code blocks here are plain Julia: they show the pattern and are not
-run when the documentation is built.
+you need to know to read a forecast or a backtest score correctly, and how to
+choose between [`Recursive`](@ref) and [`Direct`](@ref). The [recipes](#Recipes)
+have their own pages.
 
 ## What the package guarantees
 
@@ -90,8 +87,8 @@ On intermittent series (many zeros), MAE-based measures, including MASE, can
 favour forecasts close to zero; the M5 competition used a squared-error scaled
 measure (RMSSE) for this reason (Makridakis, Spiliotis & Assimakopoulos 2022);
 use [`rmsse`](@ref) for such series. Both take the scale from the whole training
-window; for the M5 rule, which starts it at the first non-zero value, see the recipe
-below.
+window; for the M5 rule, which starts it at the first non-zero value, see
+[the recipe](howto/evaluation.md#Scale-a-late-starting-series-the-M5-way).
 
 **Tuning base models with MLJ.** If you tune the base model with MLJ's
 `TunedModel`, prefer `TimeSeriesCV` to `CV()`. Plain K-fold CV trains on rows
@@ -128,116 +125,16 @@ choices that are ours.
 
 ## Recipes
 
-The recipes for features and covariates run when the documentation is built, and live on
-their own pages:
+The recipes run when the documentation is built, and live on their own pages:
 
 - [Add your own features and transforms](howto/features.md): a holiday feature, the
   median, a weighted mean and zero counts of the history, and a target transform of your own.
 - [Work with covariates](howto/covariates.md): which feature a covariate needs, a
   covariate known only up to now, a constant per series, a parent total, and a covariate
   shifted by at least the horizon.
-
-The recipes for evaluation follow. Each assumes `df` is a daily series with the time column
-`:ds` and the target `:y`. The recipes were run on small synthetic series before
-they were written down. These blocks are plain Julia and are not run by the documentation
-build.
-
-### Scaling from the first non-zero value (the M5 rule)
-
-[`mase`](@ref) and [`rmsse`](@ref) take the scale from the whole training window
-(Hyndman & Koehler 2006; Hyndman & Athanasopoulos 2021, §5.8). The M5 competition
-computed it only from the first non-zero value on, because products there launch
-late and the leading zeros mean "not yet launched" (Makridakis, Spiliotis &
-Assimakopoulos 2022; M Open Forecasting Center 2020). To score that way, trim
-`y_train` to start at its first non-zero value, that value included, and delegate:
-
-```julia
-using MachineLearningForecast
-import MachineLearningForecast: metric_inputs, Scaled
-
-function from_first_nonzero(y_train)
-    i = findfirst(!iszero, y_train)
-    return i === nothing ? y_train : y_train[i:end]
-end
-
-rmsse_m5(y, ŷ; y_train, m = 1) = rmsse(y, ŷ; y_train = from_first_nonzero(y_train), m)
-mase_m5(y, ŷ; y_train, m = 1) = mase(y, ŷ; y_train = from_first_nonzero(y_train), m)
-metric_inputs(::typeof(rmsse_m5)) = Scaled()
-metric_inputs(::typeof(mase_m5)) = Scaled()
-
-rmsse_m5([2.0, 3.0], [2.0, 2.0]; y_train = [0.0, 0.0, 0.0, 4.0, 6.0, 5.0, 7.0])
-```
-
-Pass `rmsse_m5` or `mase_m5` to [`backtest`](@ref) or [`tune`](@ref) like any
-metric. A metric with a fixed `m`, such as `Mase(12)`, is a plain `const` (see
-`mase12` in [Models](models.md)).
-
-Trim only when leading zeros mean "not yet launched". Where they are genuine zero
-demand, they belong to the series and trimming discards them. An all-zero window has
-nothing to trim, so it is passed on unchanged: the scale is zero, and the metric warns
-and returns `Inf`, as `rmsse` and `mase` do for any constant window; the same happens
-when the values from the first non-zero on are constant. A window with `m` or fewer
-values from its first non-zero value on is too short for the scale, so `rmsse` and
-`mase` throw their usual `ArgumentError` (`length(y_train) > m`), and a `backtest`
-over such a series fails.
-
-### Scores per horizon step and per series
-
-`BacktestResult.forecasts` has one row per fold, step and series with `:step`,
-`:y` and `:y_hat` (and the id column for a panel), so any score is a few lines.
-This one scores `panel_fc`, `train` and `H` from the recipe
-[Use a parent total as a covariate](howto/covariates.md#Use-a-parent-total-as-a-covariate):
-
-```julia
-using Statistics
-r = backtest(panel_fc, train; horizon = H, windows = 3)
-f = r.forecasts
-err = abs.(f.y .- f.y_hat)
-by_step = [mean(err[f.step .== s]) for s in sort(unique(f.step))]
-by_series = Dict(id => mean(err[f.id .== id]) for id in unique(f.id))
-```
-
-### A naive forecaster as a baseline
-
-A model that returns `y_lag_1` is a naive forecaster: under `Recursive` every
-step repeats the last observed value. Backtesting it gives the score to beat.
-
-`NaiveLast` is an MLJ model, so it needs MLJModelInterface (for `MMI`) and
-Tables.jl in your own environment.
-
-```julia
-using Tables
-import MLJModelInterface as MMI
-
-mutable struct NaiveLast <: MMI.Deterministic end
-MMI.fit(::NaiveLast, verbosity, X, y) = (nothing, nothing, NamedTuple())
-MMI.predict(::NaiveLast, fitresult, Xnew) =
-    collect(Float64, Tables.getcolumn(Xnew, :y_lag_1))
-MMI.input_scitype(::Type{NaiveLast}) = MMI.Table(MMI.Continuous)
-MMI.target_scitype(::Type{NaiveLast}) = AbstractVector{MMI.Continuous}
-
-naive = Forecaster(NaiveLast(); features = FeatureSet(Lag(1)), freq = Day(1))
-summarize(backtest(naive, df; horizon = 7, windows = 3, metrics = (mae, smape)))
-```
-
-A base model must not keep the table `predict` receives. `forecast` reuses its
-columns at later steps, so a model that stores `Xnew`, or a column of it, can see it
-change afterwards. Copy what you need, as `collect(Float64, ...)` does above.
-
-### A seasonal naive forecaster as a baseline
-
-Naive and seasonal naive forecasts are the standard benchmarks (Hyndman &
-Athanasopoulos 2021, §5.2). When the data are seasonal with period `m`, backtest
-[`SeasonalNaive`](@ref)`(m)`: a model that returns `y_lag_m`, with `Lag(m)` as the
-only feature, under `Recursive`. For a horizon above `m` the fed-back
-predictions equal the lagged values, so each step repeats the value one or more
-seasons earlier, which is the seasonal naive forecast. Under `Direct` it does
-not: `Lag(m)` is then `y[t0-m+1]` at every step, as explained above.
-
-```julia
-m = 7
-snaive = Forecaster(SeasonalNaive(m); features = FeatureSet(Lag(m)), freq = Day(1))
-summarize(backtest(snaive, df; horizon = 14, windows = 3, metrics = (mae, smape)))
-```
+- [Evaluate a forecaster](howto/evaluation.md): a naive and a seasonal naive baseline,
+  scores per horizon step and per series, a metric of your own, and the M5 scaling.
+- [Update a forecaster and choose what it learns from](howto/updating.md): forecast from
+  newer data without refitting, and the training-set controls `weights=` and `max_rows=`.
 
 The sources cited on these pages are listed under [References](references.md).

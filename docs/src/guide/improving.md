@@ -205,6 +205,10 @@ so refit it with `fit`.
   feature, the median and zero counts of the history, and a target transform of your own.
 - [Work with covariates](../howto/covariates.md) shows which feature each kind of covariate
   needs, with a panel and a parent total.
+- [Evaluate a forecaster](../howto/evaluation.md) gives recipes for a naive baseline, scores
+  per step and per series, a metric of your own, and the M5 scaling.
+- [Update a forecaster and choose what it learns from](../howto/updating.md) shows
+  `with_history`, and `weights` and `max_rows` with a panel and your own weight column.
 - [Probabilistic forecasts](../probabilistic.md) shows intervals for panels, `Direct`, transforms and
   tuning, with every refusal.
 - [The mathematics](../methods/index.md) gives the formulas behind each feature, strategy, transform

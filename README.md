@@ -189,9 +189,10 @@ iterated (`Recursive`) forecasts are often at least as accurate on stationary da
 (Marcellino, Stock & Watson 2006). Compare both with `backtest`.
 
 [Leakage and conventions](docs/src/conventions.md) compares the two strategies and lists
-the rules each feature, backtest and metric follows, with recipes for evaluation. The
-recipes for [custom features and transforms](docs/src/howto/features.md) and for
-[covariates](docs/src/howto/covariates.md) have their own pages.
+the rules each feature, backtest and metric follows. The recipes for
+[custom features and transforms](docs/src/howto/features.md),
+[covariates](docs/src/howto/covariates.md), [evaluation](docs/src/howto/evaluation.md) and
+[updating a forecaster](docs/src/howto/updating.md) have their own pages.
 The sources cited in this README are listed in [References](docs/src/references.md).
 
 ## Training-set controls
@@ -229,7 +230,7 @@ A model needs `MLJModelInterface.supports_weights` for a `weights` spec other th
 `EqualWeights()`; one without it is refused when the `Forecaster` is built.
 With `SplitConformal` the controls shape the
 model fitted without the holdout, and the calibration errors stay unweighted.
-The [home page of the docs](docs/src/index.md) runs every control on a small weighted
+The [updating recipes](docs/src/howto/updating.md) run every control on a small weighted
 model.
 
 ## Probabilistic forecasts
