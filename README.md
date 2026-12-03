@@ -134,8 +134,8 @@ known in advance (calendar effects, planned promotions, prices you set) ex-ante 
 ex-post agree. Use `ExogenousLag` for a covariate observed only up to the origin: it
 reads the covariate only up to the forecast origin, so its backtest is ex-ante. With
 `Exogenous`, supply in the held-out rows the covariate values that were available at
-the origin (a forecast, or a column shifted by at least the horizon). The conventions
-page of the documentation has the recipes.
+the origin (a forecast, or a column shifted by at least the horizon). The
+[covariate recipes](docs/src/howto/covariates.md) of the documentation show the calls.
 
 ## Target transforms
 
@@ -189,7 +189,9 @@ iterated (`Recursive`) forecasts are often at least as accurate on stationary da
 (Marcellino, Stock & Watson 2006). Compare both with `backtest`.
 
 [Leakage and conventions](docs/src/conventions.md) compares the two strategies and lists
-the rules each feature, backtest and metric follows, with recipes for custom features.
+the rules each feature, backtest and metric follows, with recipes for evaluation. The
+recipes for [custom features and transforms](docs/src/howto/features.md) and for
+[covariates](docs/src/howto/covariates.md) have their own pages.
 The sources cited in this README are listed in [References](docs/src/references.md).
 
 ## Training-set controls

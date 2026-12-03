@@ -2,8 +2,10 @@
 
 This page states what the package guarantees against leakage, the conventions
 you need to know to read a forecast or a backtest score correctly, how to
-choose between [`Recursive`](@ref) and [`Direct`](@ref), and recipes for custom
-features. The code blocks are plain Julia: they show the pattern and are not
+choose between [`Recursive`](@ref) and [`Direct`](@ref), and recipes for
+evaluation. The recipes for [features](howto/features.md) and
+[covariates](howto/covariates.md) have their own pages.
+The code blocks here are plain Julia: they show the pattern and are not
 run when the documentation is built.
 
 ## What the package guarantees
@@ -50,9 +52,11 @@ which also carries the error of forecasting the covariate. For covariates known
 in advance (calendar effects, planned promotions, prices you set) ex-ante and
 ex-post agree. A covariate observed only up to the origin belongs in
 [`ExogenousLag`](@ref), whose backtest is ex-ante: each fold reads the covariate up
-to its origin and no further ("Observed covariates" below). With `Exogenous`, supply
-in the held-out rows the covariate values that were available at the origin (a
-forecast, or a column shifted by at least the horizon, as in the recipes below).
+to its origin and no further
+([the recipe](howto/covariates.md#Forecast-with-a-covariate-you-know-only-up-to-now)).
+With `Exogenous`, supply in the held-out rows the covariate values that were available at
+the origin (a forecast, or a column shifted by at least the horizon, as in
+[the covariate recipes](howto/covariates.md#Shift-a-covariate-by-at-least-the-horizon)).
 
 **Panel `backtest`.** A fold does not score a series that has no rows up to the
 fold's origin, too few of them to train on (it is skipped with a warning), or
@@ -124,218 +128,19 @@ choices that are ours.
 
 ## Recipes
 
-Each recipe assumes `df` is a daily series with the time column `:ds` and the
-target `:y`, `panel` the same as a long table with an id column `:unique_id`, and
-`model` an MLJ regressor. The recipes were run on small synthetic series before
-they were written down.
+The recipes for features and covariates run when the documentation is built, and live on
+their own pages:
 
-### Rolling median, exponentially weighted mean, zeros
+- [Add your own features and transforms](howto/features.md): a holiday feature, the
+  median, a weighted mean and zero counts of the history, and a target transform of your own.
+- [Work with covariates](howto/covariates.md): which feature a covariate needs, a
+  covariate known only up to now, a constant per series, a parent total, and a covariate
+  shifted by at least the horizon.
 
-[`RollingMedian`](@ref) and [`EWM`](@ref) are built in. [`CustomFeature`](@ref) turns
-any other function of the history into a feature. The history `h` is a vector in
-forecasting and a view in training: read it, do not keep it. In training the function
-is called once per row, so keep it cheap.
-
-```julia
-using MachineLearningForecast, Dates
-
-features = FeatureSet(
-    Lag(1),
-    RollingMedian(7),
-    EWM(0.3),
-    # Share of zeros in the last 28 values (fewer at the start).
-    CustomFeature(:zero_share_28,
-                  h -> count(iszero, @view h[max(1, end - 27):end]) / min(28, length(h)),
-                  1),
-    # Steps since the last non-zero value; 0 when the last value is non-zero.
-    CustomFeature(:since_nonzero,
-                  h -> (i = findlast(!iszero, h);
-                        i === nothing ? length(h) : length(h) - i),
-                  1),
-)
-fc = Forecaster(model; features, freq = Day(1))
-```
-
-`RollingMedian(7)` is the median of the last 7 values and `EWM(0.3)` the
-exponentially weighted mean of the whole history. For a `CustomFeature` the last
-argument is `minhistory`, the number of history values the function needs: 1 here, as
-both functions work on any non-empty history. All five features work under `Recursive`
-and `Direct`, and in `backtest`. Whether they help is for [`backtest`](@ref) to say.
-
-### A holiday feature
-
-A feature that depends on the date only subtypes
-[`TimeFeature`](@ref MachineLearningForecast.TimeFeature). It needs
-`outputnames` and `featurevalues!`; `minhistory` is 0 for every time feature,
-and the default `materialize!` fills the training column by calling
-`featurevalues!` on every row.
-
-```julia
-using Dates
-import MachineLearningForecast: outputnames, featurevalues!
-
-struct Holiday <: TimeFeature
-    days::Set{Date}
-end
-outputnames(::Holiday) = [:is_holiday]
-featurevalues!(out, f::Holiday, ctx) = (out[1] = Float64(Date(ctx.t) in f.days); nothing)
-
-holidays = Holiday(Set([Date(2023, 1, 1), Date(2023, 5, 1), Date(2023, 12, 25)]))
-fc = Forecaster(model; features = FeatureSet(Lag(1), holidays), freq = Day(1))
-```
-
-`ctx.t` is the timestamp of the row's target, so the feature needs no
-`future` table. See [`featurevalues!`](@ref MachineLearningForecast.featurevalues!)
-and [`anchor`](@ref MachineLearningForecast.anchor) for the contract.
-
-### Choosing a covariate feature
-
-A covariate is *known in the future*, *observed only up to the origin* or *constant
-per series* (Lim et al. 2021 separate known-future, observed-only and static inputs).
-The feature follows from the kind.
-
-| The covariate is | Use | `future` must hold |
-|---|---|---|
-| known in the future (calendar effects, planned promotions, prices you set) | [`Exogenous`](@ref) | its values for every step |
-| observed only up to the origin (a competitor's price, the weather, a parent total) | [`ExogenousLag`](@ref)`(col, k)` | nothing |
-| constant per series (store size, a region code) | [`Exogenous`](@ref) | the constant, repeated for every series and step |
-
-### Observed covariates
-
-A covariate that is observed only up to the origin has no values for the forecast
-period, so [`Exogenous`](@ref) cannot take it: `future` would have to supply them.
-Shifting the column by `k` and passing it to `Exogenous` is safe only for
-`k ≥ horizon`. For a smaller `k` the shifted values at the forecast dates lie after
-the origin: `forecast` needs them in `future`, where they are not yet known, and a
-`backtest` reads them from the held-out rows, under `Recursive` and `Direct` alike,
-so it scores a forecast that could not have been made.
-[`ExogenousLag`](@ref)`(col, k)` is the covariate `k` steps back, counted from the
-origin as [`Lag`](@ref) counts the target, and needs no `future`. It follows the dynamic
-regression with lagged predictors of Hyndman & Athanasopoulos (2021, §10.6).
-
-```julia
-using MachineLearningForecast, Dates
-
-# df has :ds, :y and :price, and price is known up to the last row of df.
-fc = Forecaster(model;
-                features = FeatureSet(Lag(1), ExogenousLag.(:price, 1:7)...),
-                strategy = Direct(7), freq = Day(1))
-fitted = fit(fc, df)
-forecast(fitted, 7)                           # no future table
-backtest(fc, df; horizon = 7, windows = 3)    # ex-ante
-```
-
-Four rules to know:
-
-- Under [`Direct`](@ref) one `ExogenousLag(:price, k)` is `price[T+1-k]` at every
-  horizon (`T` is the last observed row), as `Lag(k)` counts back from the origin. At
-  horizon `h` it lies `h + k - 1` steps before the target, so the delay is `k` only
-  at `h = 1`. For the same delay `m` at every horizon up to `m`, use
-  `ExogenousLag.(:price, 1:m)`, as `Lag.(1:m)` does for the target.
-- Under [`Recursive`](@ref) the horizon may not exceed the smallest `k` in the set.
-  `forecast`, `backtest` and `tune` throw an `ArgumentError` before any model is
-  fitted or called, and the message points to `Direct` first. With [`SplitConformal`](@ref) the
-  calibration errors reach at most the smallest `k` steps deep.
-- A `backtest` of lagged covariates is ex-ante. A set may mix them with
-  `Exogenous(:promo)`, whose held-out values are still realised ones (ex-post).
-- The column must be in the data of [`fit`](@ref) and of [`with_history`](@ref), with
-  no `missing` or `±Inf` (`NaN` reaches the model). `with_history` needs the
-  covariate up to the new end of the history.
-
-To lag the target itself use [`Lag`](@ref). Compare `Direct` and `Recursive` with
-[`backtest`](@ref) as usual.
-
-### Per-series constants
-
-A value that is constant per series (a store's size, a region code) needs no feature of
-its own. Pass it through [`Exogenous`](@ref): the column holds the constant in every
-row of `data`, and `future` repeats it for every step. A category must be encoded as a
-number first, as for any `Exogenous` column.
-
-```julia
-using MachineLearningForecast, Dates
-
-# panel has :unique_id, :ds, :y and :size, with :size constant within each series.
-fc = Forecaster(model; features = FeatureSet(Lag(1), Exogenous(:size)),
-                freq = Day(1), id = :unique_id)
-fitted = fit(fc, panel)
-
-h = 7
-ids = unique(panel.unique_id)
-sizes = [panel.size[findfirst(==(id), panel.unique_id)] for id in ids]
-# Every series ends on the same date.
-last_ds = maximum(panel.ds)
-future = (unique_id = repeat(ids, inner = h),
-          ds = repeat(last_ds .+ Day.(1:h), length(ids)),
-          size = repeat(sizes, inner = h))
-forecast(fitted, h; future)
-```
-
-The package cannot see how the constant was computed. A constant computed from the
-whole series (its mean, its total) uses the future in a `backtest`: every fold sees
-a number that includes the held-out rows. Metadata that is known at the origin (a
-category, a store size, a region, an encoded id) is safe.
-
-### A parent aggregate as a covariate
-
-The total over all series (the parent in a hierarchy) is not known for the
-forecast period, but its value `H` steps ago is, as long as `H` is at least the
-forecast horizon. Shift it by `H`, then pass it through [`Exogenous`](@ref): the
-shifted column is a known-future one, and `future` carries it. The recipe assumes
-that every series ends on the same date and that the dates are contiguous.
-The column holds only values from before the forecast origin in `fit`, in
-`forecast` and in `backtest`, so the backtest measures the ex-ante error. If the total
-is a column of the panel table and you want lags below the horizon, see
-"Observed covariates" above: [`ExogenousLag`](@ref) needs no shifted column and no
-`future`.
-
-```julia
-H = 7                                   # at least the horizon
-dates = sort(unique(panel.ds))
-total = [sum(panel.y[panel.ds .== d]) for d in dates]
-# The parent's value H steps before each date.
-lagged = Dict(d + H * Day(1) => v for (d, v) in zip(dates, total))
-
-# The first H dates have no lagged value: leave them out of the training data.
-keep = [haskey(lagged, d) for d in panel.ds]
-train = (unique_id = panel.unique_id[keep], ds = panel.ds[keep], y = panel.y[keep],
-         parent_lag = [lagged[d] for d in panel.ds[keep]])
-
-panel_fc = Forecaster(model; features = FeatureSet(Lag(1), Exogenous(:parent_lag)),
-                      freq = Day(1), id = :unique_id)
-panel_fitted = fit(panel_fc, train)
-
-stores = unique(panel.unique_id)
-future_dates = collect(dates[end] + Day(1):Day(1):dates[end] + Day(H))
-future_data = (unique_id = repeat(stores, inner = H), ds = repeat(future_dates, length(stores)),
-               parent_lag = [lagged[d] for _ in stores for d in future_dates])
-forecast(panel_fitted, H; future = future_data)
-backtest(panel_fc, train; horizon = H, windows = 2)
-```
-
-With a horizon above `H`, the lagged column would hold values from after the
-origin, and the backtest would leak them.
-
-### A covariate shifted by at least the horizon
-
-The same rule works for any covariate: shift it by `k ≥ horizon` and the column
-is known at the origin, so `Exogenous` is safe. For a shift below the horizon this
-leaks; use [`ExogenousLag`](@ref) ("Observed covariates" above). For a single series
-with a `price` vector:
-
-```julia
-k = 14                                  # at least the horizon
-h = 7
-single = (ds = df.ds[(k + 1):end], y = df.y[(k + 1):end],
-          price_lag14 = price[1:(end - k)])
-fc = Forecaster(model; features = FeatureSet(Lag(1), Exogenous(:price_lag14)),
-                freq = Day(1))
-fitted = fit(fc, single)
-
-n = length(df.y)
-future = (ds = df.ds[end] .+ Day.(1:h), price_lag14 = price[(n - k + 1):(n - k + h)])
-forecast(fitted, h; future)
-```
+The recipes for evaluation follow. Each assumes `df` is a daily series with the time column
+`:ds` and the target `:y`. The recipes were run on small synthetic series before
+they were written down. These blocks are plain Julia and are not run by the documentation
+build.
 
 ### Scaling from the first non-zero value (the M5 rule)
 
@@ -380,7 +185,8 @@ over such a series fails.
 
 `BacktestResult.forecasts` has one row per fold, step and series with `:step`,
 `:y` and `:y_hat` (and the id column for a panel), so any score is a few lines.
-This one scores `panel_fc`, `train` and `H` from the parent aggregate recipe:
+This one scores `panel_fc`, `train` and `H` from the recipe
+[Use a parent total as a covariate](howto/covariates.md#Use-a-parent-total-as-a-covariate):
 
 ```julia
 using Statistics
@@ -388,7 +194,7 @@ r = backtest(panel_fc, train; horizon = H, windows = 3)
 f = r.forecasts
 err = abs.(f.y .- f.y_hat)
 by_step = [mean(err[f.step .== s]) for s in sort(unique(f.step))]
-by_series = Dict(id => mean(err[f.unique_id .== id]) for id in unique(f.unique_id))
+by_series = Dict(id => mean(err[f.id .== id]) for id in unique(f.id))
 ```
 
 ### A naive forecaster as a baseline

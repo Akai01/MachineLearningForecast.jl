@@ -40,6 +40,8 @@ makedocs(;
                                        "6\\. Covariates and many series" => "guide/covariates-panels.md",
                                        "7\\. How sure are we?" => "guide/uncertainty.md",
                                        "8\\. Improving and maintaining" => "guide/improving.md"],
+             "How-to recipes" => ["Features and transforms" => "howto/features.md",
+                                  "Covariates" => "howto/covariates.md"],
              "Probabilistic forecasts" => "probabilistic.md",
              "The mathematics" => ["Notation" => "methods/index.md",
                                     "Features" => "methods/features.md",

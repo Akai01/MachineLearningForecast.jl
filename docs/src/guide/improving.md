@@ -201,6 +201,10 @@ so refit it with `fit`.
 
 - [Using different models](../models.md) fits six learners to the same panel of monthly series.
 - [Tuning the models](../tuning.md) tunes the hyperparameters of each learner on a validation window.
+- [Add your own features and transforms](../howto/features.md) gives recipes for a holiday
+  feature, the median and zero counts of the history, and a target transform of your own.
+- [Work with covariates](../howto/covariates.md) shows which feature each kind of covariate
+  needs, with a panel and a parent total.
 - [Probabilistic forecasts](../probabilistic.md) shows intervals for panels, `Direct`, transforms and
   tuning, with every refusal.
 - [The mathematics](../methods/index.md) gives the formulas behind each feature, strategy, transform

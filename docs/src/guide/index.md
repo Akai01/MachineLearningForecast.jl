@@ -54,6 +54,11 @@ numbers, so you get the same numbers on every run.
 - **Covariates and a panel.** A series that follows an outside variable, and four series
   fitted by one model, in chapter 6.
 
+## Recipes for a task
+
+When you know what you want to do, the how-to recipes show it step by step: [add your own
+features and transforms](../howto/features.md), and [work with covariates](../howto/covariates.md).
+
 ## Where the reasons are
 
 The guide shows what to do and what you see. It does not derive anything. Each chapter

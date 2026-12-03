@@ -618,6 +618,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   guarantee of the literature with its exchangeability condition; the page keeps a short
   summary and a link for each. The simulation results of the `SplitConformal` limits stay
   in its docstring, and the page keeps the results about a refit on all rows.
+- Documentation: the recipes for custom features and for covariates moved from "Leakage
+  and conventions" to two how-to pages, "Add your own features and transforms"
+  (`howto/features.md`, with a new recipe for a custom target transform) and "Work with
+  covariates" (`howto/covariates.md`), and now run when the docs are built. The anchors
+  `conventions/#Rolling-median,-exponentially-weighted-mean,-zeros`, `#A-holiday-feature`,
+  `#Choosing-a-covariate-feature`, `#Observed-covariates`, `#Per-series-constants`,
+  `#A-parent-aggregate-as-a-covariate` and `#A-covariate-shifted-by-at-least-the-horizon`
+  are gone; the recipes are renamed by task. The text on `ExogenousLag` is
+  corrected: it counts back from the origin, as `Lag` does, under `Direct` only.
 
 ### Removed
 

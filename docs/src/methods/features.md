@@ -439,7 +439,8 @@ at the delays ``h`` to ``h + H - 1``. `Lag(k)` behaves the same way under `Direc
 Under `Recursive`, step ``h`` would need ``x_{T+h-k}``, which is known only for ``h \le k``,
 so the horizon may not exceed the smallest ``k`` of the set. `backtest` refuses a longer one
 before it fits anything, and `forecast` before it makes any prediction. The recipe
-"Observed covariates" in [Leakage and conventions](../conventions.md) shows the calls.
+[Forecast with a covariate you know only up to now](../howto/covariates.md#Forecast-with-a-covariate-you-know-only-up-to-now)
+shows the calls.
 
 **Check it.** `Exogenous` returns the row's own value. `ExogenousLag` needs the history of
 the covariate, which the five-argument `FeatureContext` carries as `past`. The covariate is

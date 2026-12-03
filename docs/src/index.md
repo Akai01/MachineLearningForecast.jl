@@ -39,7 +39,9 @@ two-level tuning story, including the **leakage warning** about preferring
 
 [Leakage and conventions](conventions.md) states what the package guarantees against
 leakage, the conventions behind forecasts and backtest scores, how to choose a
-strategy, and recipes for custom features.
+strategy, and recipes for evaluation. The how-to recipes for
+[custom features and transforms](howto/features.md) and for
+[covariates](howto/covariates.md) have their own pages.
 [Using different models](models.md) compares six MLJ learners on the M3 monthly series.
 [Tuning the models](tuning.md) tunes their hyperparameters on a validation window.
 
