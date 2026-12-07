@@ -445,7 +445,6 @@
                              target=:y)
             sp = summarize(backtest(fcp, (id=pid, ds=pds, y=py); horizon=5, initial=60,
                                     step=7, metrics=ms))
-            # Bits as Pkg.test runs it, with bounds checks forced.
             @test hexes(sp.mean) == UInt64[0x402d56b4ccec28c0, 0x40314cf5a451b607,
                 0x3fd18daed3bbd805, 0x4029b2b78243bea0, 0x401580c6af127496]
             @test hexes(sp.std) == UInt64[0x401221d64b7f4094, 0x4014abe3f45d3da8,

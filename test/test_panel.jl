@@ -1606,7 +1606,8 @@
             # MeanModel's step-s model predicts the mean of y[s+1:n].
             fs = fit(mks(TestModels.MeanModel(), FeatureSet(Lag(1)); strat=Direct(4)),
                      stbl)
-            @test forecast(fs, 4).y_hat == [mean(stbl.y[(s + 1):end]) for s in 1:4]
+            @test forecast(fs, 4).y_hat ==
+                  [foldl(+, stbl.y[(s + 1):end]) / (length(stbl.y) - s) for s in 1:4]
             fp = fit(mkt(TestModels.MeanModel(), FeatureSet(Lag(1)); strat=Direct(4)),
                      panel)
             # One global model per step: the mean pools every series.

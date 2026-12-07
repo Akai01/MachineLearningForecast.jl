@@ -30,7 +30,8 @@ MMI.target_scitype(::Type{EchoColumn}) = AbstractVector{MMI.Continuous}
 
 "Always predicts the training-target mean (a real, if trivial, learner)."
 mutable struct MeanModel <: MMI.Deterministic end
-MMI.fit(::MeanModel, verbosity, X, y) = (sum(y) / length(y), nothing, NamedTuple())
+# foldl fixes the order, so bits never depend on SIMD.
+MMI.fit(::MeanModel, verbosity, X, y) = (foldl(+, y) / length(y), nothing, NamedTuple())
 MMI.predict(::MeanModel, fitresult, Xnew) =
     fill(Float64(fitresult), length(Tables.rows(Xnew)))
 MMI.input_scitype(::Type{MeanModel}) = MMI.Table(MMI.Continuous)
