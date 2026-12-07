@@ -72,7 +72,7 @@ There are ``T - t_{\text{first}} + 1`` pairs. A target-history feature of row ``
 For a feature set `Lag(2)` and `Calendar(:dayofyear)` and no transform we have
 ``t_{\text{first}} = 3``. The calendar value of row ``t`` is ``t`` (the series starts on
 1 January), and with ``z_i = i`` the target of row ``t`` is ``t``. The pair of row 3 is
-therefore the lag 1, the day 3 and the target 3.
+therefore the lag value 1, the day 3 and the target 3.
 
 **Check it.** The probe fits one model and keeps its pairs. The block writes the pairs from
 the formula, ``(z_{t-2}, t; z_t)`` for ``t = 3, \dots, 12``, and compares. A second fit with
@@ -269,9 +269,10 @@ sort(collect(in_phase))
 The [features page](features.md#Covariates) defines `Exogenous` and `ExogenousLag` and
 checks the context that `Direct` passes. Only the strategy side is new. `Exogenous` is read at
 the target row under both strategies: `forecast` takes it from `future`, and `backtest` from
-the realised held-out rows, so its scores are ex-post. `ExogenousLag(c, k)` is `AtOrigin`: under
-`Direct` it is ``x_{T+1-k}`` at every step. Under `Recursive` step ``h`` would read
-``x_{T+h-k}``, and only the values up to ``x_T`` are known:
+the realised held-out rows, so its scores are ex-post
+([ex-ante and ex-post](evaluation.md#Ex-ante-and-ex-post)). `ExogenousLag(c, k)` is
+`AtOrigin`: under `Direct` it is ``x_{T+1-k}`` at every step. Under `Recursive` step ``h``
+would read ``x_{T+h-k}``, and only the values up to ``x_T`` are known:
 
 ```math
 h \le \min_{\text{ExogenousLag}(c,\,k)} k .
@@ -319,7 +320,8 @@ The two strategies trade bias against variance. The argument is the one in the l
   the next). This is variance.
 - **In practice** neither wins in general. Marcellino, Stock and Watson (2006) compared
   iterated and direct autoregressions on a large set of US monthly macroeconomic series, and
-  the iterated forecasts were often at least as accurate as the direct ones. `Recursive` is the default; compare the two on your own series.
+  the iterated forecasts were often at least as accurate as the direct ones. `Recursive` is
+  the default; compare the two on your own series.
 
 | | `Recursive` | `Direct(H)` |
 |---|---|---|
@@ -330,11 +332,12 @@ The two strategies trade bias against variance. The argument is the one in the l
 | longest horizon | any, unless a lagged covariate limits it | ``H`` |
 | `Lag(m)` at step ``h`` | in phase | in phase when ``h \equiv 1 \pmod m`` |
 
-To decide for your series, compare both with [`backtest`](@ref), or let [`tune`](@ref) search
-over `strategy`. The block does the first on the monthly series **M** (a trend, a yearly season and
-pseudo-noise, 120 rows) with a small tree and a seasonal difference. The scores and the
-number of folds are the build's own; which strategy wins depends on the series and the
-features, and nothing here says it will on yours.
+To decide for your series, compare both with [`backtest`](@ref), or let [`tune`](@ref)
+search over `strategy`. The block does the first on the monthly series of
+[guide chapter 5](../guide/transforms.md) (a trend, a yearly season and pseudo-noise, 120 rows) with a
+small tree and a seasonal difference. The scores and the number of folds are the build's
+own; which strategy wins depends on the series and the features, and nothing here says it
+will on yours.
 
 ```@example strat
 using MLJDecisionTreeInterface: DecisionTreeRegressor
@@ -367,8 +370,8 @@ for each step. The page adds these symbols:
   under `Direct` a series with fewer than ``h`` usable rows has no pair in the model of
   step ``h`` and is not counted.
 - ``\omega_k``, the weight of pair ``k``: the model minimises
-  ``\sum_k \omega_k\, \text{loss}_k``, with ``\text{loss}_k`` the loss of the pair. It is the weight of the MLJ convention; without weights,
-  ``\omega_k = 1``.
+  ``\sum_k \omega_k\, \text{loss}_k``, with ``\text{loss}_k`` the loss of the pair. It is
+  the weight of the MLJ convention; without weights, ``\omega_k = 1``.
 - ``a``, the age of a row: the number of steps of `freq` from the row to the last training
   row of its own series, so ``a = 0`` for the last row.
 

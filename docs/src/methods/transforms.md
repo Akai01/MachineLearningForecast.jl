@@ -40,11 +40,11 @@ piece. Now let the series trend. The lags of its future values are larger than a
 training pairs, so they fall into the last piece and the forecast goes flat: a tree or a
 forest does not rise above the highest value of the training targets.
 
-The block below puts it to the test on the monthly series **M**: a trend of 0.2 per month,
-a yearly season of amplitude 10 and pseudo-noise, 120 rows. A tree with `Lag(1)`, `Lag(12)`
-and the month forecasts two years, and the forecast is compared with the true next 24 values
-of the series. The transforms are none, `LastScale(12)`, `Difference(1)` and
-`Difference(12)`.
+The block below puts it to the test on the monthly series of
+[guide chapter 5](../guide/transforms.md): a trend of 0.2 per month, a yearly season of
+amplitude 10 and pseudo-noise, 120 rows. A tree with `Lag(1)`, `Lag(12)` and the month
+forecasts two years, and the forecast is compared with the true next 24 values of the series.
+The transforms are none, `LastScale(12)`, `Difference(1)` and `Difference(12)`.
 
 ```@example trans
 using MachineLearningForecast, Dates, Statistics
@@ -156,10 +156,10 @@ z1, st1 = fit_transform(Difference(1), v)
 
 **Check it.** The identity that makes a transform correct is that the forecasts of the next
 rows, rebuilt from the changes the page's formula gives, return the rows themselves. The
-block fits each transform on the first 100 rows of **M**, writes ``z_t`` from the formulas of
-this page (as a function of the row ``t``), and asserts three things: the package's ``z`` is
-the formula's, the number of dropped rows is ``\delta``, ``w`` or 0, and `untransform` of
-the formula's ``z`` for rows 101 to 120, with the fitted state, returns those rows.
+block fits each transform on the first 100 rows of the monthly series, writes ``z_t`` from
+the formulas of this page (as a function of the row ``t``), and asserts three things: the
+package's ``z`` is the formula's, the number of dropped rows is ``\delta``, ``w`` or 0, and
+`untransform` of the formula's ``z`` for rows 101 to 120, with the fitted state, returns those rows.
 
 ```@example trans
 T0 = 100
@@ -322,7 +322,11 @@ function refusal(f)
 end
 @assert occursin("needs positive values", refusal(() -> fit_transform(Deseasonalize(12), sine .- 21)))
 @assert refusal(() -> fit_transform(Deseasonalize(12), series.noise .- 21)) == "(no error)"
-round.(s; digits = 3)
+
+# A weekly period gives seven indices, again with mean 1.
+_, weekly_state = fit_transform(Deseasonalize(7), weekly)
+@assert length(weekly_state.index) == 7 && mean(weekly_state.index) ≈ 1
+(monthly = round.(s; digits = 3), weekly = round.(weekly_state.index; digits = 3))
 ```
 
 ## Chains of transforms
@@ -340,8 +344,8 @@ produced, shortened if that one dropped rows, so the rows dropped add up:
 because the transforms do not commute. Dividing the differences by their own recent mean
 (`Difference(1)`, then `LastScale(12)`) is not the same as differencing the scaled series.
 
-**Check it.** The chain `Difference(1)` then `LastScale(12)` on the first 100 rows of **M**.
-Written by hand, ``z`` is the changes divided by the mean of the last 12 changes. The rows 101
+**Check it.** The chain `Difference(1)` then `LastScale(12)` on the first 100 rows of the
+monthly series. Written by hand, ``z`` is the changes divided by the mean of the last 12 changes. The rows 101
 to 120 are rebuilt by undoing the scale first and then the difference, which is only right in
 reverse order, and the reversed chain gives a different series.
 

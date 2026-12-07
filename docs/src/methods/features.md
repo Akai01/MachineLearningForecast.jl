@@ -416,10 +416,9 @@ differ in which row they read.
 `Exogenous(col)` reads the covariate of the row being predicted, ``x_t``. Use it only when
 ``x_t`` is known in advance (a planned promotion, a price you set, a holiday).
 `forecast` takes it from the `future` table you pass; `backtest` takes it from the
-realised held-out rows, so its scores are ex-post (FPP3, section 7.6): they leave out
-the error of forecasting the covariate itself. For a covariate you would not know at the
-forecast origin, the backtest is therefore usually optimistic. `Exogenous` refuses
-`missing` and infinite values and passes `NaN` to the model.
+realised held-out rows, so its scores are ex-post and optimistic for a covariate you would not
+know at the forecast origin ([ex-ante and ex-post](evaluation.md#Ex-ante-and-ex-post)).
+`Exogenous` refuses `missing` and infinite values and passes `NaN` to the model.
 
 `ExogenousLag(col, k)` reads the covariate ``k`` steps before the row, as `Lag(k)` reads the
 target:

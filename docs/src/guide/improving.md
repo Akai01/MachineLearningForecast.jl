@@ -24,14 +24,14 @@ start = Forecaster(DecisionTreeRegressor(max_depth = 4, rng = 1); features, freq
 
 `tune` backtests every candidate and ranks them by one metric, lower being better. A candidate
 overrides `Forecaster` fields: the model, the features, the strategy, the transform, the weights or
-`max_rows`. The default `GridSearch()` tries every combination of the grid below, on the data up to
-day 330.
+`max_rows`. `GridSearch()`, the default and here passed as `tuner`, tries every combination of the grid
+below, on the data up to day 330.
 
 ```@example g8
 early = (ds = ds[1:330], y = y[1:330])
 grid = (model = [DecisionTreeRegressor(max_depth = d, rng = 1) for d in (2, 4)],
         strategy = [Recursive(), Direct(7)])
-res = tune(start, early; grid, horizon = 7, windows = 3, metric = Mase(7))
+res = tune(start, early; grid, tuner = GridSearch(), horizon = 7, windows = 3, metric = Mase(7))
 
 depths = [m.max_depth for m in res.table.model]
 shallow, deep = res.table.mean_score[depths .== 2], res.table.mean_score[depths .== 4]
@@ -80,6 +80,15 @@ rs = tune(start, early; grid = space, tuner = RandomSearch(5; rng = Xoshiro(1)),
 Five candidates cost five backtests, even when a candidate repeats. The best of five draws need not
 be the best of twelve.
 
+`RandomSearch(3; rng = Xoshiro(2))` would draw three candidates with another generator. A search
+strategy is a `TuningStrategy`.
+
+```@example g8
+fewer = RandomSearch(3; rng = Xoshiro(2))
+@assert supertype(typeof(fewer)) == TuningStrategy # hide
+supertype(typeof(fewer))
+```
+
 !!! note "Why the best score is optimistic"
     The winner was picked because it scored best on these folds, and part of that lead is luck.
     If the same folds give the score you report, it is too good. Choose on one set of folds and
@@ -96,9 +105,16 @@ shifted = (ds = ds, y = y .+ 5 .* (1:365 .> 300))
 (before = round(mean(shifted.y[1:300]); digits = 1), after = round(mean(shifted.y[301:365]); digits = 1))
 ```
 
-`Recency(30)` halves the weight of a row for every 30 days of age. It needs a model that takes
-weights, and a decision tree does not, so the package refuses the pair when you build the
-forecaster.
+`Recency(30)` halves the weight of a row for every 30 days of age. It is one of the weight
+rules, each a `WeightSpec`.
+
+```@example g8
+@assert supertype(Recency) == WeightSpec # hide
+supertype(Recency)
+```
+
+A weight rule needs a model that takes weights. A decision tree does not, so the package refuses
+the pair when you build the forecaster.
 
 ```@example g8
 refusal = try
@@ -187,8 +203,8 @@ refit = fit(start, daily)
 
 Refit when the series has drifted. Score with `backtest`, not `with_history`: a history that ends
 before the training end gives forecasts from models that saw the later rows. A forecaster with
-`SplitConformal` intervals is refused, because its errors belong to the data it was fitted on,
-so refit it with `fit`.
+`SplitConformal` or `SeasonalConformal` intervals is refused, because its errors belong to the
+data it was fitted on, so refit it with `fit`.
 
 ## Your own search
 

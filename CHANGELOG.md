@@ -315,6 +315,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Documentation corrections after an end-to-end check of the new pages: the season length
+  `m = 7` of the scaled metrics is for daily data with a weekly cycle, not for weekly data;
+  the README no longer ties iterated forecasts to stationary data (Marcellino, Stock &
+  Watson 2006 found them often at least as accurate on US monthly macroeconomic series);
+  the origin rule says that on a panel backtest with `windows` each series has its own
+  origin; the advice for `Exogenous` in a backtest is to shift the column by at least the
+  horizon, since with several folds one backtest table cannot hold a forecast of the
+  covariate made at each origin; the README links the built documentation; the ex-ante and ex-post rule has one
+  explanation (`methods/evaluation.md`) and the other pages link to it; the `Lag` rule under
+  `Direct` is written `y[T+1-k]`; the guide chapters link to the next chapter; the
+  references page gains three entries cited on the models page. No heading that a link
+  targets was renamed or removed.
 - `FeatureContext` gains a last field `past` (`nothing`, or a `NamedTuple` of covariate
   histories) and a type parameter, `FeatureContext{Y,T,E,P}`; the four-argument
   constructor stays and gives `past = nothing`, and no existing feature reads it. An

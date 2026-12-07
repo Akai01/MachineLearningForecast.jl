@@ -5,8 +5,8 @@ default hyperparameters, XGBoost's `base_score` aside. This page tunes the
 hyperparameters of each learner on a validation window, then scores the chosen
 configuration once on the same M3 holdout.
 
-This page continues the session of [Using different models](models.md): run
-that page's code first. The code below reuses its data, `h`, `long`, `spec`
+The documentation build does not run this page. It continues the session of
+[Using different models](models.md): run that page's code first. The code below reuses its data, `h`, `long`, `spec`
 with its features and transform, `evaluate` and the list of `models`, and adds
 the standard library Random. It runs top to bottom after that page's code, and
 the outputs shown are from that run.

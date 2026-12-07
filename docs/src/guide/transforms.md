@@ -181,4 +181,5 @@ four folds flatters the winner. Choose on one set of folds and report on another
 - Remove `Lag(12)` and `Calendar(:month)` from `features`. Predict which transforms still work, then run it.
 - Replace `0.2 * i` by `0.05 * i` in `M`. Does the stall shrink?
 
-The next chapter adds outside variables, and fits one model to many series.
+The next chapter, [Covariates and many series](covariates-panels.md), adds outside variables
+and fits one model to many series.

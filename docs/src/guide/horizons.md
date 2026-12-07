@@ -195,4 +195,5 @@ report makes the score look better than it is. Decide on one set of folds and re
 - Set `windows = 5` in the backtest. Do the step scores change by more than the noise?
 - Use `Direct(14)` and `horizon = 14` with `Lag.(1:14)`. Compare the number of fits with `Recursive()`.
 
-The next chapter takes a trend out of the series before the model sees it.
+The next chapter, [Trends and seasons](transforms.md), takes a trend out of the series before
+the model sees it.

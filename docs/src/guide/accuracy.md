@@ -228,4 +228,5 @@ Change one thing at a time and rerun the blocks.
 - Set `max_depth = 8`. Compare the three folds. Why is it risky to pick the depth that scores
   best on these same folds?
 
-The next chapters improve the model. This chapter's backtest is the test they must pass.
+The next chapters improve the model. This chapter's backtest is the test they must pass. Start
+with [Teaching the model about time](features.md).

@@ -60,32 +60,16 @@ The forecast is a NamedTuple of vectors: `ds` holds the seven days after the las
 (ds = fcast.ds, y_hat = round.(fcast.y_hat; digits = 2))
 ```
 
-!!! warning "Tuning a base model with MLJ"
-    If you tune the base model with MLJ's `TunedModel`, prefer MLJ's `TimeSeriesCV` to
-    `CV()`. Plain K-fold CV trains on rows that come after some of its test rows. For a
-    stationary series, pure lag features and a model whose one-step residuals are not
-    autocorrelated, this does not bias the estimate. It does for a trending or otherwise non-stationary series, or when
-    the model underfits and its residuals are autocorrelated. The result does not cover
-    covariates or multi-step targets. `TimeSeriesCV` never trains on rows after its test
-    rows on a single series. On a panel the pooled frame is ordered by series, not by time,
-    so score on a validation window or use `tune` instead. [Leakage and
-    conventions](conventions.md) gives the sources. [Tuning the models](tuning.md) scores on
-    a validation window that comes after the training window.
-
-For a guided path, start with [the forecaster's guide](guide/index.md). For the full tour
-(feature catalogue, strategies, backtesting, and the two-level tuning story) see the
-[README](https://github.com/Akai01/MachineLearningForecast.jl#readme).
-
 ## Choose your path
 
 - **Learn.** [The forecaster's guide](guide/index.md) takes you from a first forecast to
   tuning in eight chapters. It assumes no forecasting theory.
 - **Do.** The how-to recipes show a task step by step: [custom features and
   transforms](howto/features.md), [covariates](howto/covariates.md),
-  [evaluation](howto/evaluation.md), and [updating a forecaster and choosing what it learns
-  from](howto/updating.md). The last covers [`with_history`](@ref), which forecasts from newer
-  data without refitting, and the training-set controls `weights=` and `max_rows=`.
-  [Probabilistic forecasts](probabilistic.md) does the same for intervals and samples.
+  [evaluation](howto/evaluation.md) and [forecasting from newer data without
+  refitting](howto/updating.md). The last also covers the training-set controls `weights=`
+  and `max_rows=`. [Probabilistic forecasts](probabilistic.md) does the same for intervals
+  and samples.
 - **Understand.** [The mathematics](methods/index.md) states what each feature, strategy,
   transform, metric and conformal method computes. [Leakage and
   conventions](conventions.md) states what the package guarantees against leakage. It also
@@ -94,7 +78,22 @@ For a guided path, start with [the forecaster's guide](guide/index.md). For the 
   [Forecasting](api/forecasting.md), [Features](api/features.md), [Target
   transforms](api/transforms.md), [Backtesting and metrics](api/backtesting.md),
   [Intervals and scores](api/probabilistic.md) and [Tuning](api/tuning.md). The sources are
-  under [References](references.md).
+  under [References](references.md). The
+  [README](https://github.com/Akai01/MachineLearningForecast.jl#readme) is a one-page tour
+  of every feature.
 - **See it at work.** [Using different models](models.md) compares six MLJ learners on the
   M3 monthly series, and [Tuning the models](tuning.md) tunes their hyperparameters on a
   validation window.
+
+!!! warning "Tuning a base model with MLJ"
+    If you tune the base model with MLJ's `TunedModel`, prefer MLJ's `TimeSeriesCV` to
+    `CV()`. Plain K-fold CV trains on rows that come after some of its test rows. For a
+    stationary series, pure lag features and a model whose one-step residuals are not
+    autocorrelated, this does not bias the estimate. It does for a trending or otherwise
+    non-stationary series, or when the model underfits and its residuals are
+    autocorrelated. The result does not cover covariates or multi-step targets.
+    `TimeSeriesCV` never trains on rows after its test rows on a single series. On a panel
+    the pooled frame is ordered by series, not by time, so score on a validation window or
+    use `tune` instead. [Leakage and conventions](conventions.md) gives the sources.
+    [Tuning the models](tuning.md) scores on a validation window that comes after the
+    training window.

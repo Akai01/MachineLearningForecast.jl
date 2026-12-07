@@ -10,7 +10,7 @@ adds a symbol. Our own choices, where the literature has no single rule, are mar
 choice" once, at the formula. For the letters we follow Hyndman and Athanasopoulos (2021)
 where they have one; the sources are listed under [References](../references.md).
 
-The pages of the section so far:
+The pages of the section:
 
 - [Features](features.md): what the model sees at a row, for each feature.
 - [Strategies](strategies.md): the training pairs of `Recursive` and `Direct`, the forecast
@@ -55,16 +55,16 @@ The package rules it out at two levels.
   history stops at the origin for every step of the forecast.
 - **Origin level.** A fit, and each fold of a backtest, sees no target value after its
   origin: the model, the transform state and the target features come from the rows up to
-  it.
+  it. On a panel backtest with `windows`, each series has its own origin, and the one model
+  can also train on rows of other series from after it ([the folds](evaluation.md#The-folds));
+  `initial` cuts every series at one origin.
 
 Two cases need a closer look. The transform state is fitted on the whole training window:
 `MeanScale` divides every row by the mean of all training rows, so ``z_{t-1}`` carries a
 little of the rows after ``t``. It is the same state at training and at forecast time, and
-it holds nothing after the origin, so it is not leakage. The second case is `Exogenous`: it
-reads the covariate of the row being forecast, which `forecast` takes from `future` and a
-backtest takes from the realised held-out rows. Its backtest scores are ex-post, optimistic
-for a covariate you would have to forecast. `ExogenousLag` reads the covariate only up to
-the origin, so its backtest scores are ex-ante.
+it holds nothing after the origin, so it is not leakage. The second case is `Exogenous`: a
+backtest takes its covariate from the realised held-out rows, which is ex-post and not
+leakage of the target ([ex-ante and ex-post](evaluation.md#Ex-ante-and-ex-post)).
 
 ## How to read a check
 

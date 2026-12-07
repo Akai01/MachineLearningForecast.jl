@@ -40,11 +40,11 @@ MMI.input_scitype(::Type{NaiveLast}) = MMI.Table(MMI.Continuous)
 MMI.target_scitype(::Type{NaiveLast}) = AbstractVector{MMI.Continuous}
 
 naive = Forecaster(NaiveLast(); features = FeatureSet(Lag(1)), freq = Day(1))
-scores = summarize(backtest(naive, df; horizon = 7, windows = 3, metrics = (mae, smape)))
+scores = summarize(backtest(naive, df; horizon = 7, windows = 3, metrics = (mae, rmse)))
 
 built_in = Forecaster(SeasonalNaive(1); features = FeatureSet(Lag(1)), freq = Day(1))
 built_in_scores = summarize(backtest(built_in, df; horizon = 7, windows = 3,
-                                     metrics = (mae, smape)))
+                                     metrics = (mae, rmse)))
 @assert forecast(fit(naive, df), 7).y_hat == fill(y[end], 7) # hide
 @assert scores.mean == built_in_scores.mean # hide
 rounded(scores)
@@ -62,14 +62,14 @@ Athanasopoulos 2021, §5.2). When the data are seasonal with period `m`, backtes
 only feature, under `Recursive`. For a horizon above `m` the fed-back
 predictions equal the lagged values, so each step repeats the value one or more
 seasons earlier, which is the seasonal naive forecast. Under `Direct` it does
-not: `Lag(m)` is then `y[t0-m+1]` at every step, as explained in
+not: `Lag(m)` is then `y[T+1-m]` at every step (`T` is the last observed row), as explained in
 [the `Lag` rule](../methods/strategies.md#The-Lag-phase-rule).
 
 ```@example howb
 m = 7
 snaive = Forecaster(SeasonalNaive(m); features = FeatureSet(Lag(m)), freq = Day(1))
 season_scores = summarize(backtest(snaive, df; horizon = 14, windows = 3,
-                                   metrics = (mae, smape)))
+                                   metrics = (mae, rmse)))
 
 direct = Forecaster(SeasonalNaive(m); features = FeatureSet(Lag(m)),
                     strategy = Direct(14), freq = Day(1))

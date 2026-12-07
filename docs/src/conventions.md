@@ -33,7 +33,8 @@ A test also
 compares every built-in feature's training columns with its forecast-time
 values and rewrites the target from a row onward to check that earlier rows do
 not change. `backtest` fits each fold, including its target transform, on the
-rows up to the fold's origin only. The pools and samples of
+rows up to the fold's origin only (on a panel with `windows`, see **Panel `backtest`**
+below). The pools and samples of
 [`ConformalSeasonalPool`](@ref) are built from the fitted training window only, so a
 `backtest` fold's intervals and sample scores never see its actuals; a test changes the
 values after fold 1's test window and checks that nothing in fold 1 moves. With
@@ -53,26 +54,21 @@ column must not use information after the row it weights.
 
 ## Conventions
 
-**`Lag` under `Direct`.** Under [`Direct`](@ref), `Lag(k)` counts back from the
-forecast origin, so at horizon `h` it is `y[t0-k+1]` (`t0` is the index of the
-last observed value), not `y[target-k]`; `Lag(m)` is in phase with the target
-only when `h = 1 (mod m)`; use `Lag.(1:m)`, which holds an in-phase lag at every
-`h`, or [`Recursive`](@ref). The rule is derived in
-[What the strategies compute](methods/strategies.md#The-Lag-phase-rule).
+**`Lag` under `Direct`.** Under [`Direct`](@ref), `Lag(k)` reads `y[T+1-k]` at every
+horizon (`T` is the last observed row), not `y[T+h-k]`, so `Lag(m)` is in phase only when
+`h = 1 (mod m)`; use `Lag.(1:m)` or [`Recursive`](@ref). The rule is derived in
+[the `Lag` phase rule](methods/strategies.md#The-Lag-phase-rule).
 
-**`Exogenous` and `backtest`.** A backtest uses the realised values of the
-covariates, so it scores ex-post forecasts (Hyndman & Athanasopoulos 2021,
-§7.6). For covariates not known at the origin (a competitor's price, the
-weather) this typically understates the error of the real, ex-ante forecast,
-which also carries the error of forecasting the covariate. For covariates known
-in advance (calendar effects, planned promotions, prices you set) ex-ante and
-ex-post agree. A covariate observed only up to the origin belongs in
-[`ExogenousLag`](@ref), whose backtest is ex-ante: each fold reads the covariate up
-to its origin and no further
-([the recipe](howto/covariates.md#Forecast-with-a-covariate-you-know-only-up-to-now)).
-With `Exogenous`, supply in the held-out rows the covariate values that were available at
-the origin (a forecast, or a column shifted by at least the horizon, as in
-[the covariate recipes](howto/covariates.md#Shift-a-covariate-by-at-least-the-horizon)).
+**`Exogenous` and `backtest`.** A backtest uses the realised values of the covariates, so it
+scores ex-post forecasts, optimistic for a covariate not known at the origin
+([ex-ante and ex-post](methods/evaluation.md#Ex-ante-and-ex-post)). A covariate observed only
+up to the origin belongs in [`ExogenousLag`](@ref), whose backtest is ex-ante
+([the recipe](howto/covariates.md#Forecast-with-a-covariate-you-know-only-up-to-now)). With
+`Exogenous`, a column shifted by at least the horizon is known at every fold origin, so its
+backtest is ex-ante as well
+([the covariate recipes](howto/covariates.md#Shift-a-covariate-by-at-least-the-horizon));
+with several folds, a forecast of the covariate made at each origin cannot be held in the
+one table that `backtest` reads.
 
 **Panel `backtest`.** With `windows`, each series is cut at its own end, as in the M
 competitions. If the series are not aligned in calendar time, the training set of a fold can

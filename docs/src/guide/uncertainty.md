@@ -210,4 +210,5 @@ Change one thing at a time and rerun the blocks.
 - Import `FixedWeight` with `using MachineLearningForecast: FixedWeight` and give the CSP
   `weight = FixedWeight(0.0)`. What happens to the width?
 
-The next chapter improves the pipeline and keeps it current when new data arrives.
+The next chapter, [Improving and maintaining](improving.md), improves the pipeline and keeps
+it current when new data arrives.

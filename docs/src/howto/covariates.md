@@ -69,9 +69,9 @@ A covariate that is observed only up to the origin has no values for the forecas
 period, so [`Exogenous`](@ref) cannot take it: `future` would have to supply them.
 Shifting the column by `k` and passing it to `Exogenous` is safe only for
 `k ≥ horizon`. For a smaller `k` the shifted values at the forecast dates lie after
-the origin: `forecast` needs them in `future`, where they are not yet known, and a
-`backtest` reads them from the held-out rows, under `Recursive` and `Direct` alike,
-so it scores a forecast that could not have been made.
+the origin. `forecast` would need them in `future`, where they are not yet known. A
+`backtest` reads them from the held-out rows, under `Recursive` and `Direct` alike, so it
+scores a forecast that could not have been made.
 [`ExogenousLag`](@ref)`(col, k)` is the covariate `k` steps before the row being forecast
 (under `Direct` it counts back from the origin, as [`Lag`](@ref) counts the target; see the
 first rule below), and needs no `future`. It follows the dynamic
@@ -108,10 +108,10 @@ Four rules to know:
 
 The block prints the refusal of the second rule and the missing column of the fourth, in
 `fit` and in `with_history`. It then sets the price of the last week to a huge number, to
-show the third rule: the ex-ante backtest does not move at all. A backtest with `Exogenous(:price)` does move, because it reads
-the held-out price, but only a little: a tree sends any price above the highest it has seen to
-the same leaf, so a huge price is not an extreme input to it. How far the ex-post score moves
-depends on the model.
+show the third rule: the ex-ante backtest does not move at all. A backtest with
+`Exogenous(:price)` does move, because it reads the held-out price, but only a little: a
+tree sends any price above the highest it has seen to the same leaf, so a huge price is not
+an extreme input to it. How far the ex-post score moves depends on the model.
 
 ```@example howc
 recursive = Forecaster(model; features = FeatureSet(Lag(1), ExogenousLag(:price, 3)),

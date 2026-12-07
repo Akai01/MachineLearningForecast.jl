@@ -19,25 +19,25 @@ documentation is built:
 using MachineLearningForecast, Dates
 using MLJDecisionTreeInterface: DecisionTreeRegressor
 
-t = collect(Date(2022, 1, 1):Day(1):Date(2022, 12, 31))
+ds = collect(Date(2022, 1, 1):Day(1):Date(2022, 12, 31))
 y = [10 + 2 * sin(2π * i / 7) + 0.1 * cos(i^2) for i in 1:365]
 
 model = DecisionTreeRegressor(max_depth = 4, rng = 1)
 features = FeatureSet(Lag(1), Lag(7), Calendar(:dayofweek))
 fc = Forecaster(model; features, freq = Day(1))
 
-f = fit(fc, (ds = t[1:300], y = y[1:300]))
-g = with_history(f, (ds = t, y = y))
+f = fit(fc, (ds = ds[1:300], y = y[1:300]))
+g = with_history(f, (ds = ds, y = y))
 
-@assert g.models === f.models && f.t_last == t[300] && g.t_last == t[365] # hide
+@assert g.models === f.models && f.t_last == ds[300] && g.t_last == ds[365] # hide
 g.models === f.models, f.t_last, g.t_last
 ```
 
 The forecast starts after the new last timestamp:
 
 ```@example wh
-@assert forecast(g, 3).ds == t[365] .+ Day.(1:3) # hide
-@assert forecast(f, 3).ds == t[300] .+ Day.(1:3) # hide
+@assert forecast(g, 3).ds == ds[365] .+ Day.(1:3) # hide
+@assert forecast(f, 3).ds == ds[300] .+ Day.(1:3) # hide
 forecast(g, 3)
 ```
 
@@ -57,8 +57,8 @@ With a panel (`id=`), a series the models never saw forecasts too, from its own 
 
 ```@example wh
 fcp = Forecaster(model; features, freq = Day(1), id = :id)
-only_a = (id = fill("a", 365), ds = t, y = y)
-both = (id = vcat(fill("a", 365), fill("b", 365)), ds = vcat(t, t), y = vcat(y, y .+ 5))
+only_a = (id = fill("a", 365), ds = ds, y = y)
+both = (id = vcat(fill("a", 365), fill("b", 365)), ds = vcat(ds, ds), y = vcat(y, y .+ 5))
 
 fp = fit(fcp, only_a)
 gp = with_history(fp, both)
@@ -109,15 +109,15 @@ forecaster of the weighted mean with the weights and the cap you pass, and `next
 forecast of that forecaster for the next day, rounded:
 
 ```@example tsc
-t = collect(Date(2022, 1, 1):Day(1):Date(2022, 10, 27))
+ds = collect(Date(2022, 1, 1):Day(1):Date(2022, 10, 27))
 y = [(i <= 200 ? 10.0 : 20.0) + 0.1 * cos(i^2) for i in 1:300]
-df = (ds = t, y = y)
+df = (ds = ds, y = y)
 
 make(; kw...) = Forecaster(WeightedMean(); features = FeatureSet(Lag(1)),
                            freq = Day(1), kw...)
 next(fc) = round(forecast(fit(fc, df), 1).y_hat[1]; digits = 2)
 @assert findfirst(>(15), y) == 201 # hide
-(rows = length(y), first_day_at_20 = t[findfirst(>(15), y)])
+(rows = length(y), first_day_at_20 = ds[findfirst(>(15), y)])
 ```
 
 ### Follow a change of level
@@ -210,7 +210,7 @@ rows at level 10 and series `b` has 40 rows at level 20:
 
 ```@example tsc
 panel = (id = vcat(fill("a", 300), fill("b", 40)),
-         ds = vcat(t, t[1:40]),
+         ds = vcat(ds, ds[1:40]),
          y = vcat(fill(10.0, 300), fill(20.0, 40)))
 
 fp(; kw...) = Forecaster(WeightedMean(); features = FeatureSet(Lag(1)),
@@ -248,7 +248,7 @@ loss, but the row still feeds the lags of later rows. The column is not needed t
 
 ```@example tsc
 spike = [i in (50, 120, 200) for i in 1:300]
-data = (ds = t, y = ifelse.(spike, 100.0, 10.0 .+ 0.1 .* cos.((1:300) .^ 2)),
+data = (ds = ds, y = ifelse.(spike, 100.0, 10.0 .+ 0.1 .* cos.((1:300) .^ 2)),
         w = Float64.(.!spike))
 
 outliers = (plain = round(forecast(fit(make(), data), 1).y_hat[1]; digits = 2),

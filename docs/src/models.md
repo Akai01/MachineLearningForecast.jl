@@ -9,10 +9,11 @@ its package's default hyperparameters, apart from one XGBoost setting explained
 in [The models](@ref). It scores them on the M3 holdout next to two baselines
 and published results.
 
-The code below runs top to bottom as one script, and the outputs shown are
-from that run. Besides MachineLearningForecast it uses the standard libraries
-Downloads, Dates, Statistics and Printf, plus these packages, none of which is
-a dependency of MachineLearningForecast: ZipArchives, EvoTrees,
+The documentation build does not run this page. The code below runs top to
+bottom as one script, and the outputs shown are from that run. Besides
+MachineLearningForecast it uses the standard libraries Downloads, Dates,
+Statistics and Printf, plus these packages, none of which is a dependency of
+MachineLearningForecast: ZipArchives, EvoTrees,
 MLJDecisionTreeInterface, MLJLinearModels, MLJXGBoostInterface, LightGBM and
 NearestNeighborModels. Add them to your environment with `Pkg.add`.
 MachineLearningForecast is not registered yet, so add it by URL:
@@ -98,7 +99,7 @@ forecasts from each series' own last year.
 For each series, from its training history only, three built-in
 [`TargetTransform`](@ref)s are applied in turn:
 
-1. **Level,** [`LastScale`](@ref)`(12)`. Divide the series by ``m``, the mean
+1. **Level,** [`LastScale`](@ref)`(12)`. Divide the series by ``\bar y_{12}``, the mean
    of its last 12 values, so every series is near 1 at its forecast origin.
 2. **Seasonal adjustment,** [`Deseasonalize`](@ref)`(12)`. The series is
    seasonal if its autocorrelation at lag 12, ``\mathrm{acf}_{12}``, passes the 90% test
@@ -118,7 +119,7 @@ For each series, from its training history only, three built-in
    is 12 values shorter than the history.
 4. **Inverse.** Forecasts of ``z`` are turned back one month at a time:
    ``\exp(\hat{z})`` times the mean of the previous 12 values of ``x``, rebuilt
-   ones included, then times that month's seasonal index and ``m``.
+   ones included, then times that month's seasonal index and ``\bar y_{12}``.
 
 [`TransformChain`](@ref) applies the three in order and undoes them in
 reverse. Given as the `transform` of a [`Forecaster`](@ref), it is fitted on

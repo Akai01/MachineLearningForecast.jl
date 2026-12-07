@@ -37,6 +37,10 @@ learner.
   (NamedTuples of vectors) that any table sink understands. MachineLearningForecast's
   only table dependency is Tables.jl: bring whatever table type you like.
 
+**Documentation:** <https://akai01.github.io/MachineLearningForecast.jl/dev/>. New to
+forecasting? Start with
+[the forecaster's guide](https://akai01.github.io/MachineLearningForecast.jl/dev/guide/).
+
 ## Quick start
 
 ```julia
@@ -76,7 +80,7 @@ fcast.ds               # the future timestamps
 
 # Backtesting (expanding window)
 results = backtest(fc, df; horizon=28, initial=730, step=28,
-                   metrics=(mae, rmse, smape))
+                   metrics=(mae, rmse))
 summarize(results)    # mean and std of each score over folds
 
 # Or hold out the last 3 folds, counted back from the end
@@ -101,9 +105,9 @@ forecast(g, 28; future = future_exog_after_july)   # 28 steps after the July end
 Pass the full history, not only the new rows. The models are not trained again, so
 call `fit` again if the series has drifted. A target transform is fitted again on the
 history you pass. It is not a backtest: use `backtest` for honest scores. A panel may
-include ids the models never saw. A `SplitConformal` forecaster is refused.
-`?with_history` has the rules. `future_exog_after_july` is a table like `future_exog`
-above, covering the 28 steps after the new end.
+include ids the models never saw. A `SplitConformal` or `SeasonalConformal` forecaster is
+refused. `?with_history` has the rules. `future_exog_after_july` is a table like
+`future_exog` above, covering the 28 steps after the new end.
 
 ## Features
 
@@ -118,7 +122,7 @@ above, covering the 28 steps after the new end.
 | `EWM(alpha; lag=1)` | target | exponentially weighted mean (simple exponential smoothing level) of the whole history ending `lag` steps back, e.g. `EWM.([0.1, 0.5])` |
 | `Diff(k; lag=1)` | target | `y_{t-lag} - y_{t-lag-k}` |
 | `Calendar(parts...)` | time | `:year`, `:quarter`, `:month`, `:weekofyear`, `:dayofweek`, `:dayofmonth`, `:dayofyear`, `:hour`, `:minute` |
-| `Fourier(period, K)` | time | `sin`/`cos` harmonics on a step index continuing seamlessly into the future; on a panel, the same date has the same values in every series |
+| `Fourier(period, P)` | time | `P` `sin`/`cos` harmonics of a season of `period` steps on a step index continuing seamlessly into the future; on a panel, the same date has the same values in every series |
 | `Exogenous(cols...)` | exogenous | future-known covariates, supplied via `future` at forecast time |
 | `ExogenousLag(col, k)` | exogenous | a covariate observed only up to the origin, `k` steps back like `Lag`; no `future` needed, backtests are ex-ante; under `Recursive` the horizon may not exceed the smallest `k` (use `Direct`), e.g. `ExogenousLag.(:price, 1:7)` |
 | `CustomFeature(name, f, minhistory)` | target | `f(history)`: any function of the target history strictly before the current row |
@@ -127,15 +131,12 @@ above, covering the 28 steps after the new end.
 strictly *before* the current row's target (rolling windows and differences
 require `lag ≥ 1`), and the test suite asserts it. A backtest of an `Exogenous`
 covariate uses its realised values, so it scores ex-post forecasts (Hyndman &
-Athanasopoulos 2021, §7.6). For covariates not known at the origin (a competitor's
-price, the weather) this typically understates the error of the real, ex-ante
-forecast, which also carries the error of forecasting the covariate. For covariates
-known in advance (calendar effects, planned promotions, prices you set) ex-ante and
-ex-post agree. Use `ExogenousLag` for a covariate observed only up to the origin: it
-reads the covariate only up to the forecast origin, so its backtest is ex-ante. With
-`Exogenous`, supply in the held-out rows the covariate values that were available at
-the origin (a forecast, or a column shifted by at least the horizon). The
-[covariate recipes](docs/src/howto/covariates.md) of the documentation show the calls.
+Athanasopoulos 2021, §7.6), optimistic for a covariate not known at the origin. Use
+`ExogenousLag` for a covariate observed only up to the origin: its backtest is ex-ante.
+With `Exogenous`, shift the column by at least the horizon: it is then known at the
+origin, and the backtest is ex-ante too. The
+[covariate recipes](docs/src/howto/covariates.md) show the calls, and
+[ex-ante and ex-post](docs/src/methods/evaluation.md#ex-ante-and-ex-post) the rule.
 
 ## Target transforms
 
@@ -156,7 +157,7 @@ fc = Forecaster(EvoTreeRegressor(); freq=Month(1), id=:unique_id,
 | `NoTransform()` | the default: the target as given |
 | `MeanScale()` / `LastScale(k)` | divide by the mean of the whole history / of its last `k` values |
 | `Deseasonalize(period)` | classical multiplicative adjustment, for series passing the M4 seasonality test |
-| `LogRatio(window)` | `log(y_t / mean(y[t-window:t-1]))`: scale-free and stationary |
+| `LogRatio(window)` | `log(y_t / mean(y[t-window:t-1]))`: scale-free; a steady growth rate becomes a constant |
 | `Difference(lag)` | `y_t - y_{t-lag}` |
 | `TransformChain(t...)` | apply in order, undo in reverse |
 
@@ -169,15 +170,15 @@ dropped_rows`.
 ## Strategies
 
 - `Recursive()`: one model trained one-step-ahead; forecasts are fed back as
-  pseudo-history to compute lag features for later steps. Any horizon.
+  pseudo-history to compute lag features for later steps. Any horizon, unless an
+  `ExogenousLag` limits it.
 - `Direct(max_horizon)`: one model per step `1..max_horizon`; forecasting
   beyond `max_horizon` errors. At forecast time, the direct models condition their
   target-history features on the history up to the forecast origin, while exogenous and
-  time features vary per step. Under `Direct`, `Lag(k)` counts back from the forecast
-  origin, so at horizon `h` it is `y[t0-k+1]` (`t0` is the index of the last observed
-  value), not `y[target-k]`; `Lag(m)` is in phase with the target only when
-  `h = 1 (mod m)`; use `Lag.(1:m)`, which holds an in-phase lag at every `h`, or
-  `Recursive`.
+  time features vary per step. Under `Direct`, `Lag(k)` reads `y[T+1-k]` at every
+  horizon (`T` is the last observed row), not `y[T+h-k]`, so `Lag(m)` is in phase only
+  when `h = 1 (mod m)`; use `Lag.(1:m)` or `Recursive`
+  ([the rule](docs/src/methods/strategies.md#the-lag-phase-rule)).
 
 Neither strategy is better in general. `Recursive` estimates one model efficiently but
 is biased when the one-step model is misspecified, and the errors it feeds back
@@ -185,8 +186,9 @@ accumulate. `Direct` is more robust to such misspecification and to non-stationa
 such as unit roots, and feeds nothing back, but estimates each horizon separately, which
 costs variance, and its forecasts at neighbouring steps need not be coherent
 (Marcellino, Stock & Watson 2006; Chevillon 2007; Ben Taieb et al. 2012). Empirically,
-iterated (`Recursive`) forecasts are often at least as accurate on stationary data
-(Marcellino, Stock & Watson 2006). Compare both with `backtest`.
+Marcellino, Stock & Watson (2006) found iterated (`Recursive`) forecasts often at least
+as accurate as direct ones on a large set of US monthly macroeconomic series. Compare
+both with `backtest`.
 
 [What the strategies compute](docs/src/methods/strategies.md) compares the two strategies,
 and [Leakage and conventions](docs/src/conventions.md) lists the rules each feature,
@@ -346,7 +348,7 @@ result = tune(fc, df;
                     FeatureSet(Lag(1), Lag(7), Fourier(365.25, 3))],
         strategy = [Recursive(), Direct(28)],
     ),
-    horizon=28, initial=730, step=28, metric=smape)
+    horizon=28, initial=730, step=28, metric=rmse)
 
 result.table         # scores for every candidate (columntable)
 result.best          # the winning Forecaster spec
@@ -495,7 +497,7 @@ Reindex your data or resample before fitting.
        horizon=28, initial=730)
   ```
 
-  The other 62 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
+  The other 63 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
   are plain functions of two vectors, whereas MLJ's are measure objects; they
   are not interchangeable, which is exactly why the choice must be explicit.
 - **Multiple dispatch over configuration flags**: strategies, features, and

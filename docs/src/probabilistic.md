@@ -9,11 +9,11 @@ checked by assertions that the page hides. The random draws of CSP can differ on
 versions (see [The draws and the random generator](@ref)), so the assertions on them allow
 for that. Sources are listed under [References](references.md).
 
-The package gives probabilistic forecasts in two shapes. Conformal Seasonal Pools (CSP;
-Manokhin 2026) work around the seasonal naive forecast and train nothing. The next section
-shows [`SplitConformal`](@ref), which gives intervals around any model, and
-[`SeasonalConformal`](@ref), which is `SplitConformal` for an error scale that follows the
-season; the rest of this page covers CSP.
+The package gives intervals in two ways. [`SplitConformal`](@ref) puts intervals around any
+model, and [`SeasonalConformal`](@ref) is its variant for an error scale that follows the
+season; the next section covers both. Conformal Seasonal Pools (CSP; Manokhin 2026) train
+nothing and draw around the seasonal naive forecast; the sections from
+[A worked example](#A-worked-example) on cover CSP.
 
 ## Intervals for any model
 
@@ -103,9 +103,9 @@ end
 ```
 
 The rows that a level and a horizon need are `need(L) + h - 1`, where `need(L)` is the
-number of errors the level needs. The rule makes the interval computable, it does not make
+number of errors the level needs. The rule makes the interval computable. It does not make
 it accurate: with `K` close to `need(L)` the interval is at or near the sample minimum and
-maximum, and the coverage of one fit is random given its calibration set, with a standard
+maximum. The coverage of one fit is random given its calibration set, with a standard
 deviation that falls slowly with `K` (our computation for exchangeable errors, printed below
 the table):
 

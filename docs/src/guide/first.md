@@ -124,8 +124,8 @@ rows = first_row:(first_row + 2)
  dayofweek = dayofweek.(ds[rows]), y = round.(y[rows]; digits = 2))
 ```
 
-The first row is day 8, because `Lag(7)` needs seven earlier days. The tree trains on every
-row from there to the last training day.
+The first row is day 8, because `Lag(7)` needs seven earlier days: `minhistory` is the number of
+earlier days the features need. The tree trains on every row from there to the last training day.
 
 ```@example g1
 (first_training_day = first_row, training_rows = length(train.y) - first_row + 1)
@@ -142,7 +142,7 @@ The answer equals the second forecast.
 
 ```@example g1
 longer = (ds = vcat(train.ds, fcast.ds[1]), y = vcat(train.y, fcast.y_hat[1]))
-next_day = forecast(with_history(fitted, longer), 1)   # with_history trains nothing
+next_day = forecast(with_history(fitted, longer), 1)   # with_history trains nothing (chapter 8)
 @assert next_day.y_hat[1] ≈ fcast.y_hat[2] # hide
 (from_longer_history = round(next_day.y_hat[1]; digits = 4),
  second_forecast = round(fcast.y_hat[2]; digits = 4))

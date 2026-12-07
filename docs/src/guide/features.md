@@ -67,6 +67,14 @@ days before day ``t``. `Lag.(1:7)` is Julia broadcasting. It makes the seven fea
 FeatureSet(Lag.(1:7))
 ```
 
+The family of a feature is its supertype: `Lag` is a target feature, and `Calendar` is a time
+feature.
+
+```@example g3
+@assert supertype(Lag) == TargetFeature && supertype(Calendar) == TimeFeature # hide
+(Lag = supertype(Lag), Calendar = supertype(Calendar))
+```
+
 Every target feature stops at or before the day before day ``t``, and the package refuses a smaller
 `lag`. The date of day ``t`` is known in advance, so `Calendar` and `Fourier` are not leakage. For
 these built-in features you need no care (see [Leakage](first.md#Leakage) in chapter 1, and the
@@ -168,7 +176,8 @@ chapter 1 used `Lag(1)` next to the weekday.
 Change one thing at a time and rerun the blocks. A score that you use to choose a set is
 partly luck, so it flatters the winner on those same weeks. Keep the choice and the report apart.
 
-- Replace `RollingMean(3)` by `RollingMean(2)`, then by `RollingMean(5)`. Which windows keep the weekday? Try `RollingMean(14)` too: 14 is a multiple of 7.
+- Replace `RollingMean(3)` by `RollingMean(2)`, then by `RollingMean(5)`. Which windows
+  keep the weekday? Try `RollingMean(14)` too: 14 is a multiple of 7.
 - Add `Lag(1)` to the `fourier_7_1` set. Does the `mae` move by more than the spread of the
   three good sets?
 - Replace `Fourier(7, 3)` by `Calendar(:dayofweek)`. Do the two encodings of the weekday tie?

@@ -89,12 +89,15 @@ fitted.feature_names
 `RollingMedian(7)` is the median of the last 7 values and `EWM(0.3)` the
 exponentially weighted mean of the whole history. For a `CustomFeature` the last
 argument is `minhistory`, the number of history values the function needs: 1 here, as
-both functions work on any non-empty history. All five features work under `Recursive`
-and `Direct`, and in `backtest`. Under `Recursive` the history includes the earlier
-predictions, so after the first step the two zero counts count predicted zeros, which a
-model of the mean seldom gives; under `Direct` they stay at the origin. Whether the
-features help is for [`backtest`](@ref) to say. The block below evaluates both functions on
-short histories, then forecasts under `Direct` and backtests.
+both functions work on any non-empty history.
+
+All five features work under `Recursive` and `Direct`, and in `backtest`. Under `Recursive`
+the history includes the earlier predictions, so after the first step the two zero counts
+count predicted zeros, which a model of the mean seldom gives; under `Direct` they stay at
+the origin.
+
+Whether the features help is for [`backtest`](@ref) to say. The block below evaluates both
+functions on short histories, then forecasts under `Direct` and backtests.
 
 ```@example howf
 import MachineLearningForecast: FeatureContext

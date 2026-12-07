@@ -13,8 +13,8 @@ samples. This page writes down the rule, the methods and the scores. The
 
 None of the methods has a coverage guarantee. A guarantee exists in the literature for a
 related procedure, under a condition that time series in general do not meet, and it is not a
-property
-of these methods: [What the split conformal intervals do not guarantee](@ref sc-limits),
+property of these methods:
+[What the split conformal intervals do not guarantee](@ref sc-limits),
 [What `SeasonalConformal` does not promise](@ref seasonal-limits) and
 [What Conformal Seasonal Pools do not promise](@ref csp-limits) say what is known and what
 is not. Each section cites its sources, which are listed under
@@ -799,12 +799,13 @@ pairs with weight ``(k-1) - (B-k)``, and the ordered pairs double it:
 
 The package computes the spread term this way. `fair_crps` divides the double sum by
 ``2B(B-1)`` instead of ``2B^2``: the double sum has ``B(B-1)`` non-zero terms, the ordered
-pairs of distinct samples, so the spread term becomes half their mean (Ferro et al. 2008). For samples drawn independently from the forecast distribution
-it is unbiased for that distribution's CRPS, so it compares forecasts with different
-numbers of samples. The plug-in `crps` is higher by exactly ``M/(2B)``, with ``M`` the mean
-absolute difference over distinct pairs. It scores the ``B`` samples as issued, which is the
-one to verify the forecast you give out (Zamo and Naveau 2018), and it needs only one
-sample, where `fair_crps` needs two.
+pairs of distinct samples, so the spread term becomes half their mean (Ferro et al. 2008).
+For samples drawn independently from the forecast distribution it is unbiased for that
+distribution's CRPS, so it compares forecasts with different numbers of samples. The plug-in
+`crps` is higher by exactly ``M/(2B)``, with ``M`` the mean absolute difference over
+distinct pairs. It scores the ``B`` samples as issued, which is the one to verify the
+forecast you give out (Zamo and Naveau 2018), and it needs only one sample, where
+`fair_crps` needs two.
 
 **Check it.** Five samples and an actual of 3. The block computes the double sum over all
 25 ordered pairs, shows the identity with the sorted values, and shows that it fails for

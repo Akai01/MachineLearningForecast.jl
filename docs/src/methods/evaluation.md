@@ -111,15 +111,15 @@ Q^{\text{sq}}_m = \frac{1}{T-m} \sum_{t=m+1}^{T} (y_t - y_{t-m})^2,
 ```
 
 ``Q^{\text{abs}}_m`` is the in-sample mean absolute error of the (seasonal) naive forecast
-that repeats the value ``m`` rows earlier. The sums run over the
-fold's training rows ``y_1, \dots, y_T`` as they are in the data, not over the transformed
-target ``z``, and over the whole window. Take ``m = 1`` for a series without a season, and
-the season length (``m = 7`` for weekly data) for one with it, which is what `Mase(7)` and
-`Rmsse(7)` are for. A value below 1 says the errors are smaller than the naive method's
-one-step errors in the window. Forecasts several steps ahead make larger errors than
-one-step ones, so compare a multi-step score with a naive baseline that you backtest at
-the same horizon, not with 1. A training window that is constant has a scale of 0, and the
-metric then returns `Inf` and a warning.
+that repeats the value ``m`` rows earlier. The sums run over the fold's training rows
+``y_1, \dots, y_T`` as they are in the data, not over the transformed target ``z``, and over
+the whole window. Take ``m = 1`` for a series without a season, and the season length for one
+with it (``m = 7`` for daily data with a weekly cycle, ``m = 12`` for monthly data with a
+yearly one), which is what `Mase(7)` and `Rmsse(7)` are for. A value below 1 says the errors
+are smaller than the naive method's one-step errors in the window. Forecasts several steps
+ahead make larger errors than one-step ones, so compare a multi-step score with a naive
+baseline that you backtest at the same horizon, not with 1. A training window that is
+constant has a scale of 0, and the metric then returns `Inf` and a warning.
 
 Here are six training values and two actuals with their forecasts. For ``m = 1`` the
 changes are ``2, -3, 4, -2, 3``, so ``Q^{\text{abs}}_1 = 14/5`` and, from their squares
@@ -224,8 +224,8 @@ you say otherwise.
   ```
 
 With ``T_{\text{end}} = 100``, ``\text{horizon} = 10`` and ``\text{step} = 25``, the two
-schemes with two folds give different origins. `#` is the training data, `=` the scored rows and `.` rows that no fold
-uses; one character is five rows.
+schemes with two folds give different origins. `#` is the training data, `=` the scored rows
+and `.` rows that no fold uses; one character is five rows.
 
 ```text
 initial = 60                          windows = 2
@@ -440,8 +440,14 @@ uses information that arrives later, such as the realised value of a covariate (
 section 7.6). In a `backtest` the features that read the target see only the rows up to the
 fold's origin. `Exogenous` reads the covariate of the row being forecast, and a backtest
 takes it from the realised held-out rows, so its scores are ex-post, optimistic for a
-covariate you would have to forecast yourself. `ExogenousLag` reads the covariate
-only up to the origin, so a backtest of it is ex-ante. The
+covariate you would have to forecast yourself. For a covariate known in advance (calendar
+effects, a planned promotion, a price you set) the two agree. `ExogenousLag` reads the
+covariate only up to the origin, so a backtest of it is ex-ante. A column shifted by at
+least the horizon is known at every fold origin, so an `Exogenous` on it is ex-ante as well
+([the covariate recipes](../howto/covariates.md#Shift-a-covariate-by-at-least-the-horizon)).
+With several folds, a forecast of the covariate made at each origin cannot be held in the
+one table that `backtest` reads: a held-out row of one fold is a training row of the later
+folds, which read its realised value. The
 [notation page](index.md#Two-rules-about-the-past) states this with the two rules about the
 past, and the [strategies page](strategies.md) shows what each strategy feeds to its
 models.

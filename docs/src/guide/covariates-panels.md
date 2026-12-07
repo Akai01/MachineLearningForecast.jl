@@ -59,8 +59,9 @@ names the first.
 ## Does the covariate help?
 
 Backtest the same model with and without the promotion flag. Four folds of seven days cover two
-promotion days. The backtest reads the promotion of the held-out days from the data (ex-post),
-which is fair here because you plan the promotion.
+promotion days. The backtest reads the promotion of the held-out days from the data. A score is
+ex-post when it uses a value of a predictor from after the origin, and ex-ante when it uses only
+what was known then. Ex-post is fair here, because you plan the promotion.
 
 ```@example g6
 function backtest_mae(features; strategy = Recursive())
@@ -77,7 +78,12 @@ with_promo = backtest_mae(FeatureSet(Lag(1), Exogenous(:promo)))
 ```
 
 The model that sees the promotion errs less. It had to be told: a lag of one day cannot know
-that a promotion comes.
+that a promotion comes. `Exogenous` is a feature of its own family:
+
+```@example g6
+@assert supertype(Exogenous) == ExogenousFeature # hide
+supertype(Exogenous)
+```
 
 ## A covariate you know only up to today
 
@@ -135,9 +141,9 @@ the rule.
 
 ## Known ahead, or only up to today
 
-A forecast is ex-ante when it uses only what you know at its origin. It is ex-post when it uses
-a later value of a predictor, never of the target (Hyndman and Athanasopoulos 2021, §7.6, under
-[References](../references.md)).
+How a backtest scores a covariate depends on the feature. Ex-ante and ex-post are defined in
+[Does the covariate help?](#Does-the-covariate-help?) (Hyndman and Athanasopoulos 2021, §7.6, under
+[References](../references.md)). A target value from after the origin is never used.
 
 - `ExogenousLag` reads the covariate only up to the fold's origin, so its backtest is ex-ante.
 - `Exogenous` takes the covariate of the held-out days from the data, so its backtest is ex-post.
@@ -216,16 +222,19 @@ transform did nothing in chapter 5, where there was one series. These series sha
 construction; real series differ, and then one model per series can do better.
 
 ```@example g6
-fp = forecast(fit(panel_fc(MeanScale()), panel), 7)
+pfit = fit(panel_fc(MeanScale()), panel)
+fp = forecast(pfit, 7)
 @assert keys(fp) == (:id, :ds, :y_hat) && length(fp.y_hat) == 28 # hide
+@assert length(pfit.series) == 4 && all(s -> s isa SeriesState, pfit.series) # hide
 @assert all(fp.ds[fp.id .== id] == days[end] .+ Day.(1:7) for id in ids) # hide
-(columns = keys(fp), first_day = minimum(fp.ds),
+(columns = keys(fp), first_day = minimum(fp.ds), state_per_series = typeof(pfit.series[1]),
  s1 = round.(fp.y_hat[fp.id .== "s1"][1:3]; digits = 1), s4 = round.(fp.y_hat[fp.id .== "s4"][1:3]; digits = 1))
 ```
 
 Each series is forecast from its own last day, in its own unit. The table carries the `id`
-before the time column. [One global model on a panel](../methods/strategies.md#One-global-model-on-a-panel)
-says what pooling costs.
+before the time column, and the fitted forecaster keeps one `SeriesState` for each series.
+[One global model on a panel](../methods/strategies.md#One-global-model-on-a-panel) says what
+pooling costs.
 
 ## Try it
 
@@ -239,4 +248,4 @@ on these folds flatters the winner. Choose on one set of folds and report on ano
 - Set `max_depth = 2` in `panel_fc`. Does the gap between `none` and `mean_scale` grow?
 - Change `10 * k` to `10^k` in the panel. Which of the two forecasters copes?
 
-The next chapter puts an interval around each forecast.
+The next chapter, [How sure are we?](uncertainty.md), puts an interval around each forecast.

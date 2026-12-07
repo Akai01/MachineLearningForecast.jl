@@ -39,6 +39,9 @@ The sources cited across these pages, in alphabetical order. A page cites a sour
 - Gneiting, T., & Raftery, A. E. (2007). Strictly proper scoring rules, prediction, and
   estimation. *Journal of the American Statistical Association*, 102(477), 359–378.
   <https://doi.org/10.1198/016214506000001437>
+- Godahewa, R., Bergmeir, C., Webb, G. I., Hyndman, R. J., & Montero-Manso, P. (2021).
+  Monash time series forecasting archive. *NeurIPS 2021 Track on Datasets and
+  Benchmarks*. <https://arxiv.org/abs/2105.06643>
 - Hewamalage, H., Ackermann, K., & Bergmeir, C. (2023). Forecast evaluation for
   data scientists: common pitfalls and best practices. *Data Mining and
   Knowledge Discovery*, 37(2), 788–832.
@@ -64,6 +67,9 @@ The sources cited across these pages, in alphabetical order. A page cites a sour
 - M Open Forecasting Center (2020). *The M5 competition: competitors' guide*.
   University of Nicosia.
   <https://github.com/Mcompetitions/M5-methods/blob/master/M5-Competitors-Guide.pdf>
+- Makridakis, S., & Hibon, M. (2000). The M3-competition: results, conclusions and
+  implications. *International Journal of Forecasting*, 16(4), 451–476.
+  <https://doi.org/10.1016/S0169-2070(00)00057-1>
 - Makridakis, S., Spiliotis, E., & Assimakopoulos, V. (2022). M5 accuracy
   competition: results, findings, and conclusions. *International Journal of
   Forecasting*, 38(4), 1346–1364.
@@ -74,6 +80,9 @@ The sources cited across these pages, in alphabetical order. A page cites a sour
   iterated multistep AR methods for forecasting macroeconomic time series.
   *Journal of Econometrics*, 135(1–2), 499–526.
   <https://doi.org/10.1016/j.jeconom.2005.07.020>
+- Oreshkin, B. N., Carpov, D., Chapados, N., & Bengio, Y. (2020). N-BEATS: Neural basis
+  expansion analysis for interpretable time series forecasting. *International Conference
+  on Learning Representations (ICLR 2020)*. <https://openreview.net/forum?id=r1ecqn4YwB>
 - Papadopoulos, H., Proedrou, K., Vovk, V., & Gammerman, A. (2002). Inductive confidence
   machines for regression. In *Machine Learning: ECML 2002*, LNCS 2430, 345–356.
   Springer. <https://doi.org/10.1007/3-540-36755-1_29>
