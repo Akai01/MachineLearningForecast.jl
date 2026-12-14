@@ -44,9 +44,10 @@ is biased when the one-step model is misspecified, and the errors it feeds back
 accumulate. `Direct` is more robust to such misspecification and to non-stationarity
 such as unit roots, and feeds nothing back, but estimates each horizon separately, which
 costs variance, and its forecasts at neighbouring steps need not be coherent (Marcellino,
-Stock & Watson 2006; Chevillon 2007; Ben Taieb et al. 2012). Empirically, iterated
-(`Recursive`) forecasts are often at least as accurate on stationary data (Marcellino,
-Stock & Watson 2006). Compare both with [`backtest`](@ref).
+Stock & Watson 2006; Chevillon 2007; Ben Taieb et al. 2012). Empirically,
+Marcellino, Stock & Watson (2006) compared iterated and direct autoregressions on a
+large set of US monthly macroeconomic series and found iterated (`Recursive`) forecasts
+usually better, especially at long horizons. Compare both with [`backtest`](@ref).
 
 At forecast time, the direct models condition their target-history features on
 the history up to the forecast origin, while exogenous and time features vary per

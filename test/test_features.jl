@@ -716,8 +716,9 @@ end
 
     @testset "Exogenous rejects infinities but keeps NaN, large and Bool values" begin
         tail = "Infinite values turn into Inf or NaN in the model's arithmetic; " *
-               "replace or clip them (NaN is allowed and passes through to the " *
-               "model as a missing marker)."
+               "replace or clip them (NaN is allowed and is passed to the model " *
+               "unchanged; some models, such as XGBoost-style learners, read it " *
+               "as missing, others fail or mis-train)."
         for bad in (Inf, -Inf)
             promo = Float64.(1:10); promo[4] = bad
             @test_throws ArgumentError materialize(Exogenous(:promo), y,

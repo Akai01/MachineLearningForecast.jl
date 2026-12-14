@@ -26,8 +26,10 @@ the pool stay unweighted.
 `forecast_samples(f, h)` returns the error paths: sample `i` is the point forecast plus
 the errors of calibration origin `i` (1 is the oldest), at every step. At each step the
 paths are the atoms of the crisp split conformal predictive distribution (Vovk et al.
-2020, eq. 17), which has no validity theorem. There is no resampling and no rng, so
-calls are deterministic. The pairing of errors across steps into paths is our design.
+2020, eq. 17). Vovk et al. prove validity for the randomized version of this
+construction for IID data; the crisp form, which our samples follow, has no such
+theorem. There is no resampling and no rng, so calls are deterministic. The pairing of
+errors across steps into paths is our design.
 `forecast(f, h; levels)` returns type 6 sample quantiles of the same matrix, so intervals
 and samples agree. Only origins that have all `h` actuals count: a call of `h` steps has
 `K = holdout - h + 1` samples, and a longer call uses fewer, older origins at every step.
@@ -49,12 +51,13 @@ forecast are exchangeable, for example one step ahead from a well specified mode
 independent shocks on a long series. Type 6 gives about `L`, not at least `L`: for
 normal errors up to about 2 points above `L` at 80 % with small `K`, and about half a
 point at 95 % near `K = 50`, less as `K` grows (our check). Time series are in general not
-exchangeable. Theory for overlapping scores exists only as asymptotic results:
-consistency of the empirical quantile for stationary ergodic series, and a central limit
-result under mixing (Lee and Scholtes 2014; Chernozhukov, Wüthrich and Zhu 2018). None
-gives a distribution-free guarantee for finite `K`, and Lee and Scholtes analyse a
-forecaster refitted on a fixed window at every origin, not one head model. Measure
-coverage by step with [`backtest`](@ref) and [`Coverage`](@ref).
+exchangeable. Lee and Scholtes (2014) give conditions for asymptotic validity of empirical
+prediction intervals, for a forecaster refitted on a fixed window at every origin.
+Chernozhukov, Wüthrich and Zhu (2018) permute blocks of observations: their method has
+exact coverage under exchangeability (Theorem 1) and, for stationary strongly mixing
+series and an accurate fitted model, approximate coverage with an explicit bound
+(Theorem 2). None of these results is about the errors of one head model, and none gives
+it a finite-sample guarantee. Measure coverage by step with [`backtest`](@ref) and [`Coverage`](@ref).
 
 In our simulations (known generating processes, `n` = 240 and 400, 200 replications per
 cell (960 for the seasonal error scale); no real-data check), on a short-memory series

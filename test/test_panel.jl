@@ -254,8 +254,9 @@
         promo[45] = Inf               # s2, row 5: 2022-01-05
         ex = (unique_id=panel.unique_id, ds=panel.ds, y=panel.y, promo=promo)
         tail = "Infinite values turn into Inf or NaN in the model's arithmetic; " *
-               "replace or clip them (NaN is allowed and passes through to the " *
-               "model as a missing marker)."
+               "replace or clip them (NaN is allowed and is passed to the model " *
+               "unchanged; some models, such as XGBoost-style learners, read it " *
+               "as missing, others fail or mis-train)."
         nanc = CustomFeature(:c, h -> h[end] < 20 ? NaN : h[end], 1)
         for m in (TestModels.LinAR(1.0, 0.0), EvoTreeRegressor(nrounds=5),
                   DecisionTreeRegressor(max_depth=2, rng=StableRNG(1))),

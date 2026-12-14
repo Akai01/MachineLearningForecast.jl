@@ -244,8 +244,9 @@ A backtest uses the realised values of the covariates, so it scores ex-post fore
 competitor's price, the weather) this typically understates the error of the real,
 ex-ante forecast, which also carries the error of forecasting the covariate. For
 covariates known in advance (calendar effects, planned promotions, prices you set)
-ex-ante and ex-post agree. To measure ex-ante error, supply in the held-out rows the
-covariate values that were available at the origin (a forecast, or a lagged column).
+ex-ante and ex-post agree. One table holds one value per row, so a covariate forecast
+made at each origin can be held for a single fold only: with several folds, only a column
+shifted by at least the horizon, or [`ExogenousLag`](@ref), is ex-ante.
 
 # Example
 ```julia

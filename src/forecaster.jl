@@ -659,9 +659,10 @@ enough the call throws. The models are fixed, so the error then asks for a longe
 history, not for fewer lags.
 
 With [`ConformalSeasonalPool`](@ref), `forecast` and `forecast_samples` give exactly what
-they give after `fit(f.spec, data)`. A [`SplitConformal`](@ref) forecaster is refused: its
-errors measure the head model on the holdout of the data it was fitted on, which a new
-history does not change; refit with `fit(f.spec, data)`.
+they give after `fit(f.spec, data)`. A [`SplitConformal`](@ref) or
+[`SeasonalConformal`](@ref) forecaster is refused: its errors measure the head model on
+the holdout of the data it was fitted on, which a new history does not change; refit
+with `fit(f.spec, data)`.
 
 # Hazards
 

@@ -83,7 +83,8 @@ correctly.
 ## A scale does nothing for a tree
 
 `MeanScale()` divides the series by its mean, and `LastScale(12)` by the mean of the last
-twelve months. A tree on one series gives the same forecast with or without them.
+twelve months. A tree on one series gives the same forecast with or without them, as long as
+the model and the transform are fitted on the same rows (as in `fit` then `forecast`).
 
 ```@example g5
 scaled = (mean_scale = forecast_with(MeanScale()), last_scale = forecast_with(LastScale(12)))

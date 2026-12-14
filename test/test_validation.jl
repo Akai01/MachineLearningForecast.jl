@@ -149,8 +149,9 @@ end
     @testset "infinite exogenous values are rejected, in training and forecasting" begin
         fse = FeatureSet(Lag(1), Exogenous(:promo))
         tail = "Infinite values turn into Inf or NaN in the model's arithmetic; " *
-               "replace or clip them (NaN is allowed and passes through to the " *
-               "model as a missing marker)."
+               "replace or clip them (NaN is allowed and is passed to the model " *
+               "unchanged; some models, such as XGBoost-style learners, read it " *
+               "as missing, others fail or mis-train)."
         clean = (ds=df.ds, y=df.y, promo=Float64.(1:50))
         for bad in (Inf, -Inf), strat in (Recursive(), Direct(3)),
             m in (TestModels.LinAR(1.0, 0.0), EvoTreeRegressor(nrounds=5),

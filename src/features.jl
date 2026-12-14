@@ -657,8 +657,11 @@ panel, `n` counts from the earliest usable series' first (transformed) training
 timestamp, so every series has the same Fourier values on the same date.
 
 `period` is expressed in units of `freq` steps, e.g. `365.25` for annual
-seasonality with daily data. `order` K produces 2K columns
-(`fourier_<period>_sin_1..K`, then `fourier_<period>_cos_1..K`).
+seasonality with daily data. `order` K produces 2K columns:
+`fourier_<p>_sin_1..K`, then `fourier_<p>_cos_1..K`, where `<p>` is the period as a
+`Float64` with `.` written `_`: `Fourier(7, 2)` gives `fourier_7_0_sin_1`,
+`fourier_7_0_sin_2`, `fourier_7_0_cos_1`, `fourier_7_0_cos_2`, and `Fourier(365.25, 3)`
+gives `fourier_365_25_sin_1` and so on.
 
 # Example
 ```julia
@@ -735,8 +738,9 @@ A backtest uses the realised values of the covariates, so it scores ex-post fore
 competitor's price, the weather) this typically understates the error of the real,
 ex-ante forecast, which also carries the error of forecasting the covariate. For
 covariates known in advance (calendar effects, planned promotions, prices you set)
-ex-ante and ex-post agree. To measure ex-ante error, supply in the held-out rows the
-covariate values that were available at the origin (a forecast, or a lagged column). A
+ex-ante and ex-post agree. One table holds one value per row, so a covariate forecast
+made at each origin can be held for a single fold only: with several folds, only a column
+shifted by at least the horizon, or [`ExogenousLag`](@ref), is ex-ante. A
 covariate known only up to the origin is the case of [`ExogenousLag`](@ref): it needs no
 `future`, and its backtest is ex-ante.
 
@@ -871,26 +875,29 @@ anchor(f::AbstractFeature) = throw(ArgumentError(
 """
     ExogenousLag(col, k)
 
-The covariate `col` `k` steps before the row being forecast, `x_{t-k}` (`k = 1` is the
-latest value, at the origin), as feature column `<col>_lag_<k>` (`price_lag_7`). Use it for a covariate that is *observed* only up
-to the origin (a competitor's price, the weather, a parent total), the one kind
-[`Exogenous`](@ref) cannot take because `future` would have to supply its unknown
-values. Requires a whole number `k ≥ 1` (a `Bool` is refused) and `col` a `Symbol`; the
-column must be in the data of `fit` and `with_history`, complete (`missing` and `±Inf`
-are errors, `NaN` is passed to the model), and need not be in `future`. Several lags:
-`ExogenousLag.(:price, 1:7)`. To lag the target itself use [`Lag`](@ref).
+The covariate `col` lagged by `k`, `x_{t-k}` (`k = 1` is the latest value, at the
+origin), as feature column `<col>_lag_<k>` (`price_lag_7`). Use it for a covariate that
+is *observed* only up to the origin (a competitor's price, the weather, a parent
+total), the one kind [`Exogenous`](@ref) cannot take because `future` would have to
+supply its unknown values. Requires a whole number `k ≥ 1` (a `Bool` is refused) and
+`col` a `Symbol`; the column must be in the data of `fit` and `with_history`, complete
+(`missing` and `±Inf` are errors, `NaN` is passed to the model), and need not be in
+`future`. Several lags: `ExogenousLag.(:price, 1:7)`. To lag the target itself use
+[`Lag`](@ref).
 
-It counts back from the origin exactly as `Lag(k)` does: in training the value in row
-`i` is `x[i-k]`, and a forecast at any step of [`Direct`](@ref) is `x[T+1-k]` (`T` the
-last observed row; `k = 1` is the latest value), so at horizon `h` the covariate lies
-`h + k - 1` steps before the target. For a delay that holds at every horizon up to `m`
-use `ExogenousLag.(col, 1:m)`, as `Lag.(1:m)` does. Step `s` of [`Recursive`](@ref) would
-need `x[T+s-k]`, known only for `s ≤ k`: under `Recursive` the horizon may not exceed
-the smallest `k` of the set, and `forecast`, `backtest` and `tune` throw an
-`ArgumentError` naming the feature before any model is fitted or called. Use
-`Direct(h)` first, which has no such limit; a lag of at least `h`, or `Exogenous` with
-the values known in the future, also works. With `SplitConformal` under `Recursive`
-the error triangle is only as deep as that limit, so a longer horizon needs `Direct`.
+In training the value in row `i` is `x[i-k]`. Under [`Direct`](@ref) a forecast at any
+step is `x[T+1-k]` (`T` the last observed row): it counts back from the origin, as
+`Lag(k)` does under `Direct`, so at horizon `h` the covariate lies `h + k - 1` steps
+before the target. For a delay that holds at every horizon up to `m` use
+`ExogenousLag.(col, 1:m)`, as `Lag.(1:m)` does. Under [`Recursive`](@ref) step `s` reads
+`x[T+s-k]`, `k` steps before its target as `Lag(k)` does, but `Lag` reads its own
+forecasts there and the covariate has none, so it is known only for `s ≤ k`: the
+horizon may not exceed the smallest `k` of the set, and `forecast`, `backtest` and
+`tune` throw an `ArgumentError` naming the feature before any model is fitted or
+called. Use `Direct(h)` first, which has no such limit; a lag of at least `h`, or
+`Exogenous` with the values known in the future, also works. With `SplitConformal`
+under `Recursive` the error triangle is only as deep as that limit, so a longer horizon
+needs `Direct`.
 
 A `backtest` of a set whose only covariates are lagged ones is ex-ante: every fold is
 fitted on the rows up to its origin and the held-out covariate values are never read,
@@ -968,8 +975,9 @@ function _to_float(v, name::Symbol, t, source::AbstractString)
     isinf(x) && throw(ArgumentError(
         "exogenous column :$name has the infinite value $x at time $t in $source. " *
         "Infinite values turn into Inf or NaN in the model's arithmetic; replace " *
-        "or clip them (NaN is allowed and passes through to the model as a " *
-        "missing marker)."))
+        "or clip them (NaN is allowed and is passed to the model unchanged; some " *
+        "models, such as XGBoost-style learners, read it as missing, others fail " *
+        "or mis-train)."))
     return x
 end
 

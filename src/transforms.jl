@@ -141,8 +141,18 @@ end
 
 Divide each series by the mean of its last `k` training values (fewer if the
 series is shorter), and multiply the forecasts back. Unlike [`MeanScale`](@ref)
-it scales by the recent level, so a trending series starts its forecast near 1,
-inside the range a tree model has seen. Requires `k ≥ 1`.
+it scales by the recent level, so each series ends near 1. This helps a global model
+fitted on a panel of series of different levels, and a model that is not scale-free
+(a regularised linear model such as ridge or lasso, a neural network).
+
+A tree on a single series gives the same forecasts as [`NoTransform`](@ref), up to
+rounding, when the model and the transform are fitted on the same rows (`fit` then
+`forecast`, or one `backtest` fold), because trees are invariant to a common positive
+scale of the target and its lags. When a model trained under an earlier transform state
+forecasts from a later origin (the calibration and the published forecast of
+[`SplitConformal`](@ref) and [`SeasonalConformal`](@ref), and [`with_history`](@ref)),
+the transform is refitted on the later rows, so the series is near 1 at that origin,
+inside the range the tree has seen. Requires `k ≥ 1`.
 
 # Example
 ```julia
@@ -238,10 +248,11 @@ untransform(t::Deseasonalize, ẑ::AbstractVector{Float64}, state) =
     LogRatio(window)
 
 Model each value as the log of its ratio to the mean of the `window` values
-before it, `z_t = log(x_t / mean(x[t-window:t-1]))`, which is scale-free and
-keeps trending series stationary. The first `window` values have no ratio and
-are dropped. Forecasts are rebuilt step by step from the last `window` training
-values. Needs positive values and `window ≥ 1`.
+before it, `z_t = log(x_t / mean(x[t-window:t-1]))`, which is scale-free. It turns a steady
+multiplicative growth into a constant, but it does not make every trending series
+stationary. The first `window` values have no ratio and are dropped. Forecasts are
+rebuilt step by step from the last `window` training values. Needs positive values and
+`window ≥ 1`.
 
 # Example
 ```julia

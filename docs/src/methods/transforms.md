@@ -74,12 +74,13 @@ forecast without a transform stays at or below it, which is what the argument pr
 second year of forecasts has no way to climb further. `Difference(1)` replaces the target by
 its monthly change, which has no trend, and rebuilds the level as the last value plus the sum
 of the forecast changes, so the forecast may leave the old range. `Difference(12)` removes the
-trend and the yearly season together. Scaling does nothing for a tree on one series. A split
-is chosen by the order of the feature values and by the reduction in the variance of the
-target, and a common positive scale multiplies every reduction by the same constant, so the
-same splits win (up to ties and rounding); the forecasts above agree to rounding. Scaling
-matters when one model learns series of different levels (`MeanScale()` on a panel), and for
-models that are not scale-free.
+trend and the yearly season together. Scaling does nothing for a tree on one series when the
+model and the transform are fitted on the same rows. A split is chosen by the order of the
+feature values and by the reduction in the variance of the target, and a common positive
+scale multiplies every reduction by the same constant, so the same splits win (up to ties
+and rounding); the forecasts above agree to rounding. Scaling matters when one model
+learns series of different levels (`MeanScale()` on a panel), and for models that are not
+scale-free.
 
 ## Scaling
 

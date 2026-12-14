@@ -320,8 +320,8 @@ The two strategies trade bias against variance. The argument is the one in the l
   the next). This is variance.
 - **In practice** neither wins in general. Marcellino, Stock and Watson (2006) compared
   iterated and direct autoregressions on a large set of US monthly macroeconomic series, and
-  the iterated forecasts were often at least as accurate as the direct ones. `Recursive` is
-  the default; compare the two on your own series.
+  the iterated forecasts were usually more accurate than the direct ones, more so at longer
+  horizons. `Recursive` is the default; compare the two on your own series.
 
 | | `Recursive` | `Direct(H)` |
 |---|---|---|

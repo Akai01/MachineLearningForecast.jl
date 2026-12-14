@@ -116,9 +116,10 @@ that repeats the value ``m`` rows earlier. The sums run over the fold's training
 the whole window. Take ``m = 1`` for a series without a season, and the season length for one
 with it (``m = 7`` for daily data with a weekly cycle, ``m = 12`` for monthly data with a
 yearly one), which is what `Mase(7)` and `Rmsse(7)` are for. A value below 1 says the errors
-are smaller than the naive method's one-step errors in the window. Forecasts several steps
-ahead make larger errors than one-step ones, so compare a multi-step score with a naive
-baseline that you backtest at the same horizon, not with 1. A training window that is
+are smaller than the (seasonal) naive method's errors in the window: one step back for
+``m = 1``, ``m`` steps back for ``m > 1``. Forecasts several steps ahead make larger errors
+than one-step ones, so compare a multi-step score with a naive baseline that you backtest at
+the same horizon, not with 1. A training window that is
 constant has a scale of 0, and the metric then returns `Inf` and a warning.
 
 Here are six training values and two actuals with their forecasts. For ``m = 1`` the

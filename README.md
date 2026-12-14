@@ -186,9 +186,9 @@ accumulate. `Direct` is more robust to such misspecification and to non-stationa
 such as unit roots, and feeds nothing back, but estimates each horizon separately, which
 costs variance, and its forecasts at neighbouring steps need not be coherent
 (Marcellino, Stock & Watson 2006; Chevillon 2007; Ben Taieb et al. 2012). Empirically,
-Marcellino, Stock & Watson (2006) found iterated (`Recursive`) forecasts often at least
-as accurate as direct ones on a large set of US monthly macroeconomic series. Compare
-both with `backtest`.
+Marcellino, Stock & Watson (2006) compared iterated and direct autoregressions on a large
+set of US monthly macroeconomic series and found iterated (`Recursive`) forecasts usually
+more accurate than direct ones, more so at longer horizons. Compare both with `backtest`.
 
 [What the strategies compute](docs/src/methods/strategies.md) compares the two strategies,
 and [Leakage and conventions](docs/src/conventions.md) lists the rules each feature,

@@ -72,7 +72,7 @@ Shifting the column by `k` and passing it to `Exogenous` is safe only for
 the origin. `forecast` would need them in `future`, where they are not yet known. A
 `backtest` reads them from the held-out rows, under `Recursive` and `Direct` alike, so it
 scores a forecast that could not have been made.
-[`ExogenousLag`](@ref)`(col, k)` is the covariate `k` steps before the row being forecast
+[`ExogenousLag`](@ref)`(col, k)` is the covariate lagged by `k`
 (under `Direct` it counts back from the origin, as [`Lag`](@ref) counts the target; see the
 first rule below), and needs no `future`. It follows the dynamic
 regression with lagged predictors of Hyndman & Athanasopoulos (2021, §10.6).
