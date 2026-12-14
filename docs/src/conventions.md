@@ -73,7 +73,7 @@ one table that `backtest` reads.
 **Panel `backtest`.** With `windows`, each series is cut at its own end, as in the M
 competitions. If the series are not aligned in calendar time, the training set of a fold can
 contain values from after another series' cutoff, a known pitfall of global models
-(Hewamalage, Ackermann & Bergmeir 2023). With `initial`, all series are cut at the same
+(Hewamalage, Ackermann and Bergmeir 2023). With `initial`, all series are cut at the same
 timestamp, which avoids it. A fold skips a series that has too few rows to train on, with a
 warning, so the set of scored series can change from fold to fold
 ([the folds](methods/evaluation.md#The-folds)).
@@ -141,11 +141,11 @@ large-scale series dominate. Scaled metrics, those whose
 [`metric_inputs`](@ref MachineLearningForecast.metric_inputs) is `Scaled()` such as
 [`mase`](@ref) and [`rmsse`](@ref) (or their callable forms [`Mase`](@ref) and
 [`Rmsse`](@ref)), are computed per series on its own training window
-(Hyndman & Koehler 2006) and weighted by scored points (our choice); [`summarize`](@ref)
+(Hyndman and Koehler 2006) and weighted by scored points (our choice); [`summarize`](@ref)
 gives the unweighted mean over folds. A series with a constant training window has a zero
 scale, which makes that fold's score, and so its mean over folds, `Inf`. On intermittent
 series MAE-based measures, `mase` included, can favour forecasts close to zero, and the M5
-competition used a squared-error scaled measure for this reason (Makridakis, Spiliotis &
+competition used a squared-error scaled measure for this reason (Makridakis, Spiliotis and
 Assimakopoulos 2022): use `rmsse` there. The rules are in
 [From errors to one number](methods/evaluation.md#From-errors-to-one-number) and
 [Why scaled errors for a panel](methods/evaluation.md#Why-scaled-errors-for-a-panel); for
@@ -156,8 +156,8 @@ the M5 rule, which starts the scale at the first non-zero value, see
 `TunedModel`, prefer `TimeSeriesCV` to `CV()`. Plain K-fold CV trains on rows
 that come after some of its test rows. For a stationary series, pure lag
 features and a model whose one-step residuals are not autocorrelated, this does
-not bias the estimate (Bergmeir, Hyndman & Koo 2018); it does for a trending or
-otherwise non-stationary series (Cerqueira, Torgo & Mozetič 2020) or when the
+not bias the estimate (Bergmeir, Hyndman and Koo 2018); it does for a trending or
+otherwise non-stationary series (Cerqueira, Torgo and Mozetič 2020) or when the
 model underfits and its residuals are autocorrelated. The result does not cover
 covariates or multi-step targets. `TimeSeriesCV` never trains on rows after its
 test rows on a single series, so it avoids these problems there. On a panel the

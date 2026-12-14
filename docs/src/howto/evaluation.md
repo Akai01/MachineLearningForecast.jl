@@ -56,7 +56,7 @@ change afterwards. Copy what you need, as `collect(Float64, ...)` does above.
 
 ## Score a seasonal naive forecaster as a baseline
 
-Naive and seasonal naive forecasts are the standard benchmarks (Hyndman &
+Naive and seasonal naive forecasts are the standard benchmarks (Hyndman and
 Athanasopoulos 2021, §5.2). When the data are seasonal with period `m`, backtest
 [`SeasonalNaive`](@ref)`(m)`: a model that returns `y_lag_m`, with `Lag(m)` as the
 only feature, under `Recursive`. For a horizon above `m` the fed-back
@@ -155,9 +155,9 @@ with a NamedTuple, `metrics = (nmae = nmae,)`.
 ## Scale a late-starting series the M5 way
 
 [`mase`](@ref) and [`rmsse`](@ref) take the scale from the whole training window
-(Hyndman & Koehler 2006; Hyndman & Athanasopoulos 2021, §5.8). The M5 competition
+(Hyndman and Koehler 2006; Hyndman and Athanasopoulos 2021, §5.8). The M5 competition
 computed it only from the first non-zero value on, because products there launch
-late and the leading zeros mean "not yet launched" (Makridakis, Spiliotis &
+late and the leading zeros mean "not yet launched" (Makridakis, Spiliotis and
 Assimakopoulos 2022; M Open Forecasting Center 2020). To score that way, trim
 `y_train` to start at its first non-zero value, that value included, and delegate.
 On a series with many zeros inside, also see

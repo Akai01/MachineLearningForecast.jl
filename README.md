@@ -130,7 +130,7 @@ refused. `?with_history` has the rules. `future_exog_after_july` is a table like
 **No-leakage guarantee**: every target-history feature uses only information
 strictly *before* the current row's target (rolling windows and differences
 require `lag ≥ 1`), and the test suite asserts it. A backtest of an `Exogenous`
-covariate uses its realised values, so it scores ex-post forecasts (Hyndman &
+covariate uses its realised values, so it scores ex-post forecasts (Hyndman and
 Athanasopoulos 2021, §7.6), optimistic for a covariate not known at the origin. Use
 `ExogenousLag` for a covariate observed only up to the origin: its backtest is ex-ante.
 With `Exogenous`, shift the column by at least the horizon: it is then known at the
@@ -185,8 +185,8 @@ is biased when the one-step model is misspecified, and the errors it feeds back
 accumulate. `Direct` is more robust to such misspecification and to non-stationarity
 such as unit roots, and feeds nothing back, but estimates each horizon separately, which
 costs variance, and its forecasts at neighbouring steps need not be coherent
-(Marcellino, Stock & Watson 2006; Chevillon 2007; Ben Taieb et al. 2012). Empirically,
-Marcellino, Stock & Watson (2006) compared iterated and direct autoregressions on a large
+(Marcellino, Stock and Watson 2006; Chevillon 2007; Ben Taieb et al. 2012). Empirically,
+Marcellino, Stock and Watson (2006) compared iterated and direct autoregressions on a large
 set of US monthly macroeconomic series and found iterated (`Recursive`) forecasts usually
 more accurate than direct ones, more so at longer horizons. Compare both with `backtest`.
 
@@ -305,8 +305,8 @@ fc = Forecaster(tuned; features=..., strategy=Recursive(), freq=Day(1))
 > `TimeSeriesCV` to `CV()`. Plain K-fold CV trains on rows that come after some of its
 > test rows. For a stationary series, pure lag features and a model whose one-step
 > residuals are not autocorrelated, this does not bias the estimate (Bergmeir, Hyndman
-> & Koo 2018); it does for a trending or otherwise non-stationary series (Cerqueira,
-> Torgo & Mozetič 2020) or when the model underfits and its residuals are
+> and Koo 2018); it does for a trending or otherwise non-stationary series (Cerqueira,
+> Torgo and Mozetič 2020) or when the model underfits and its residuals are
 > autocorrelated. The result does not cover covariates or multi-step targets.
 > `TimeSeriesCV` never trains on rows after its test rows on a single series, so it
 > avoids these problems there. On a panel the pooled frame is ordered by series, not by
@@ -417,7 +417,7 @@ Notes:
   counts each series' folds back from *its own* end, as the M competitions hold out each
   series' last values. If the series are not aligned in calendar time, the training set
   of a fold can contain values from after another series' cutoff, a known pitfall of
-  global models (Hewamalage, Ackermann & Bergmeir 2023); with `initial`, all series are
+  global models (Hewamalage, Ackermann and Bergmeir 2023); with `initial`, all series are
   cut at the same timestamp, which avoids it. Either way it scores by joining forecasts
   to actuals on `(id, time)`, and scaled metrics such as `mase` use each series' own
   training values. `tune` takes `initial` or `windows` the same way. A fold does not
@@ -446,13 +446,13 @@ of your own that needs the training target defines
 (and `metric_name` for a metric object); both are public, not exported.
 In `backtest`, unscaled metrics pool the fold's rows; scaled metrics are per series,
 weighted by scored points; `summarize` gives the unweighted mean over folds.
-Scaled metrics follow Hyndman & Koehler (2006): each series' errors are divided by that
+Scaled metrics follow Hyndman and Koehler (2006): each series' errors are divided by that
 series' own training-window naive error, then averaged over series (here weighted by
 scored points, our choice). Unscaled metrics are pooled across series, so on a panel
 they are dominated by the large-scale series; use a scaled metric to compare series of
 different scale. On intermittent series (many zeros), MAE-based measures, including
 MASE, can favour forecasts close to zero; the M5 competition used a squared-error
-scaled measure (RMSSE) for this reason (Makridakis, Spiliotis & Assimakopoulos 2022);
+scaled measure (RMSSE) for this reason (Makridakis, Spiliotis and Assimakopoulos 2022);
 use `rmsse` for such series.
 
 `crps(y, S)`, `fair_crps(y, S)`, `pinball_loss(y, S)`, `Coverage(level)` and

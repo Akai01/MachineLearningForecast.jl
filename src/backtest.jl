@@ -187,7 +187,7 @@ M competitions hold out each series' last values: in fold `k`, every series
 trains on its rows up to its own cutoff, and one global model is fitted on all
 of them. If the series are not aligned in calendar time, the training set of a fold
 can contain values from after another series' cutoff, a known pitfall of global
-models (Hewamalage, Ackermann & Bergmeir 2023). With `initial`, all series are cut at
+models (Hewamalage, Ackermann and Bergmeir 2023). With `initial`, all series are cut at
 the same timestamp, which avoids it, and so does a `SplitConformal` forecaster, whose head
 model trains only on the rows before the earliest holdout start of the fold's series. For
 a panel, the `forecasts` table carries the id column too.
@@ -206,7 +206,7 @@ fold's training window supplied automatically (on a panel, each series' own, so 
 scale never mixes series). Pass `Mase(12)`, not the type `Mase`.
 Unscaled metrics pool the fold's rows; scaled metrics are per series, weighted by scored
 points; [`summarize`](@ref) gives the unweighted mean over folds. Scaled metrics follow
-Hyndman & Koehler (2006): each series' errors are divided by that series' own
+Hyndman and Koehler (2006): each series' errors are divided by that series' own
 training-window naive error, then averaged over series (here weighted by scored points,
 our choice). Unscaled metrics are pooled across series, so on a panel they are dominated
 by the large-scale series; use a scaled metric to compare series of different scale.
@@ -240,7 +240,7 @@ and the series, and is refused when no series is left.
 When the feature set includes [`Exogenous`](@ref) columns, they are sliced from
 the held-out data automatically (they are "known" in a backtest).
 A backtest uses the realised values of the covariates, so it scores ex-post forecasts
-(Hyndman & Athanasopoulos 2021, §7.6). For covariates not known at the origin (a
+(Hyndman and Athanasopoulos 2021, §7.6). For covariates not known at the origin (a
 competitor's price, the weather) this typically understates the error of the real,
 ex-ante forecast, which also carries the error of forecasting the covariate. For
 covariates known in advance (calendar effects, planned promotions, prices you set)

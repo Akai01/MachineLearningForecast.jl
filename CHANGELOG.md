@@ -317,7 +317,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Documentation corrections after an end-to-end check of the new pages: the season length
   `m = 7` of the scaled metrics is for daily data with a weekly cycle, not for weekly data;
-  the README no longer ties iterated forecasts to stationary data (Marcellino, Stock &
+  the README no longer ties iterated forecasts to stationary data (Marcellino, Stock and
   Watson 2006 found them often at least as accurate on US monthly macroeconomic series);
   the origin rule says that on a panel backtest with `windows` each series has its own
   origin; the advice for `Exogenous` in a backtest is to shift the column by at least the
@@ -686,16 +686,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `rmsse` (lag-`m` seasonal naive scale; ranking claim narrowed to one training window),
   `Fourier` (real column names), `ExogenousLag`, `with_history` (also refuses
   `SeasonalConformal`), and `backtest` and `Exogenous` (ex-ante covariates over several
-  folds). The README and the strategies page now say Marcellino, Stock and Watson (2006)
-  found iterated forecasts usually more accurate, more so at longer horizons. The
-  covariates how-to calls `ExogenousLag(col, k)` the covariate lagged by `k`, not `k`
-  steps before the row being forecast, which under `Direct` holds only at the first step.
-  The evaluation page gives the (seasonal) naive scale of MASE and RMSSE: one step back
-  for `m = 1`, `m` steps back for `m > 1`. `LastScale` and the two transforms pages state
-  that a tree matches `NoTransform` only when the model and the transform are fitted on the
-  same rows. The refusal of an infinite covariate value no longer says NaN is a missing
-  marker: NaN is passed to the model unchanged, and whether it counts as missing depends
-  on the model.
+  folds). The README, the strategies page and the horizons guide now say Marcellino,
+  Stock and Watson (2006) found iterated forecasts usually more accurate, more so at
+  longer horizons. The covariates how-to calls `ExogenousLag(col, k)` the covariate lagged
+  by `k`, not `k` steps before the row being forecast, which under `Direct` holds only at
+  the first step. The evaluation page gives the (seasonal) naive scale of MASE and RMSSE:
+  one step back for `m = 1`, `m` steps back for `m > 1`. `LastScale` and the two
+  transforms pages state that a tree matches `NoTransform` only when the model and the
+  transform are fitted on the same rows. The refusal of an infinite covariate value no
+  longer says NaN is a missing marker: NaN is passed to the model unchanged, and whether
+  it counts as missing depends on the model.
 - `backtest` named the fold only for some refusals. An `ArgumentError` raised while fitting
   a fold (such as a phase with a zero scale under `SeasonalConformal`) now starts with
   `backtest fold k (origin ...):`, for a single series and a panel, with and without

@@ -172,8 +172,10 @@ and keep the folds few while you explore.
 
 ## Which to choose
 
-Neither is better in general (Marcellino, Stock and Watson 2006; Ben Taieb et al. 2012, under
-[References](../references.md)).
+On US monthly macroeconomic series, iterated linear autoregressions were usually more
+accurate than direct ones, more so at longer horizons (Marcellino, Stock and Watson 2006).
+Which is better in your case depends on how well the one-step model fits; Ben Taieb et al.
+(2012) review the strategies. Both are under [References](../references.md).
 
 - `Recursive` fits one model on the most data and carries its errors forward.
 - `Direct` carries nothing forward. Each step's model learns from its own pairs, so neighbouring

@@ -726,23 +726,22 @@ are sliced from the held-out data automatically. Exogenous columns must be
 numeric (`Real` or `Bool`). `missing` and `±Inf` throw an `ArgumentError`.
 
 `NaN` is passed to the model unchanged. Learners built for missing values read it as
-missing: sparsity-aware trees learn a default direction for it (Chen & Guestrin 2016,
-KDD, §3.4), as does "missing incorporated in attributes" (Twala, Jones & Hand 2008,
+missing: sparsity-aware trees learn a default direction for it (Chen and Guestrin 2016,
+KDD, §3.4), as does "missing incorporated in attributes" (Twala, Jones and Hand 2008,
 Pattern Recognition Letters 29(7), 950-956), which Josse et al. (2019,
 arXiv:1902.06931) recommend over imputation for trees. XGBoost, the system of the
 first citation, is one such learner. Learners without missing-value handling may
 treat NaN as an extreme value or refuse it; impute for those.
 
 A backtest uses the realised values of the covariates, so it scores ex-post forecasts
-(Hyndman & Athanasopoulos 2021, §7.6). For covariates not known at the origin (a
+(Hyndman and Athanasopoulos 2021, §7.6). For covariates not known at the origin (a
 competitor's price, the weather) this typically understates the error of the real,
 ex-ante forecast, which also carries the error of forecasting the covariate. For
 covariates known in advance (calendar effects, planned promotions, prices you set)
 ex-ante and ex-post agree. One table holds one value per row, so a covariate forecast
 made at each origin can be held for a single fold only: with several folds, only a column
-shifted by at least the horizon, or [`ExogenousLag`](@ref), is ex-ante. A
-covariate known only up to the origin is the case of [`ExogenousLag`](@ref): it needs no
-`future`, and its backtest is ex-ante.
+shifted by at least the horizon is ex-ante. A covariate known only up to the origin is the
+case of [`ExogenousLag`](@ref): it needs no `future`, and its backtest is ex-ante.
 
 # Example
 ```julia
@@ -901,11 +900,11 @@ needs `Direct`.
 
 A `backtest` of a set whose only covariates are lagged ones is ex-ante: every fold is
 fitted on the rows up to its origin and the held-out covariate values are never read,
-unlike [`Exogenous`](@ref), which scores ex-post forecasts (Hyndman & Athanasopoulos
+unlike [`Exogenous`](@ref), which scores ex-post forecasts (Hyndman and Athanasopoulos
 2021, §7.6). A set may mix both kinds, `Exogenous(:promo)` and `ExogenousLag(:price, 2)`.
 The covariate is not transformed by the target `transform`; `ExogenousLag(:y, k)` on
 the target column reads the transformed target, as `Lag(k)` does. Lagged predictors are
-the dynamic regression of Hyndman & Athanasopoulos (2021, §10.6).
+the dynamic regression of Hyndman and Athanasopoulos (2021, §10.6).
 
 # Example
 ```julia

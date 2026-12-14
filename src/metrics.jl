@@ -89,12 +89,12 @@ end
 Mean absolute scaled error: `mae(y, ŷ)` divided by the in-sample MAE of the
 (seasonal) naive forecast with seasonality `m` on `y_train`
 (`mean(|y_train[t] - y_train[t-m]|)`). A value below 1 means the errors are smaller
-on average than the in-sample naive errors: one-step for `m = 1` (Hyndman & Koehler
+on average than the in-sample naive errors: one-step for `m = 1` (Hyndman and Koehler
 2006), lag-`m` seasonal naive for `m > 1`; multi-step errors are naturally larger, so
 compare with a naive baseline backtested at the same horizon. On intermittent series
 (many zeros), MAE-based measures, including MASE, can favour forecasts close to zero;
 the M5 competition used a squared-error scaled measure (RMSSE) for this reason
-(Makridakis, Spiliotis & Assimakopoulos 2022); use [`rmsse`](@ref) for such series.
+(Makridakis, Spiliotis and Assimakopoulos 2022); use [`rmsse`](@ref) for such series.
 If the naive error is zero (constant training series), a warning is emitted and `Inf`
 is returned. One series with a constant training window makes that fold's score, and so
 its mean over folds in [`summarize`](@ref), `Inf`.
@@ -129,9 +129,9 @@ mean squared error of the (seasonal) naive forecast with seasonality `m` on `y_t
     rmse(y, ŷ) / sqrt(mean((y_train[t] - y_train[t-m])²))
 
 the scale being taken over the whole training window. It is the RMSSE of the M5
-competition (Makridakis, Spiliotis & Assimakopoulos 2022), except that M5 computes the
+competition (Makridakis, Spiliotis and Assimakopoulos 2022), except that M5 computes the
 scale only from the first non-zero value on, and its seasonal form for any `m`
-(Hyndman & Athanasopoulos 2021, §5.8); Hyndman & Koehler (2006) suggest the in-sample
+(Hyndman and Athanasopoulos 2021, §5.8); Hyndman and Koehler (2006) suggest the in-sample
 RMSE of the naive method as the denominator of a scaled RMSE. A value below 1 means the
 errors are smaller than the in-sample naive errors: one-step for `m = 1`, lag-`m`
 seasonal naive for `m > 1`; multi-step errors are naturally larger, so compare with a
@@ -142,9 +142,9 @@ does, since the scale is the same for all of them (Koutsandreas et al. 2022). Th
 scale matters when comparing series, and a mean over backtest folds, where each fold
 has its own scale, need not rank methods as the mean `rmse` does. Squared errors suit
 intermittent series (many zeros), where absolute errors favour forecasts close to zero
-(Makridakis, Spiliotis & Assimakopoulos 2022; Hewamalage, Ackermann & Bergmeir 2023).
+(Makridakis, Spiliotis and Assimakopoulos 2022; Hewamalage, Ackermann and Bergmeir 2023).
 The price is that RMSSE is more sensitive to
-outliers than [`mase`](@ref) (Hyndman & Koehler 2006; Hewamalage, Ackermann &
+outliers than [`mase`](@ref) (Hyndman and Koehler 2006; Hewamalage, Ackermann and
 Bergmeir 2023). If the naive error is zero (constant training series), a warning is
 emitted and `Inf` is returned.
 

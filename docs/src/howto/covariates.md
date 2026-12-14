@@ -75,7 +75,7 @@ scores a forecast that could not have been made.
 [`ExogenousLag`](@ref)`(col, k)` is the covariate lagged by `k`
 (under `Direct` it counts back from the origin, as [`Lag`](@ref) counts the target; see the
 first rule below), and needs no `future`. It follows the dynamic
-regression with lagged predictors of Hyndman & Athanasopoulos (2021, §10.6).
+regression with lagged predictors of Hyndman and Athanasopoulos (2021, §10.6).
 
 ```@example howc
 lagged = Forecaster(model;

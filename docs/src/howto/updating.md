@@ -138,7 +138,7 @@ first_look
 
 Both are forgetting rules: `Recency` forgets gradually, `max_rows` all at once
 (Gama et al. 2014). Neither is right for every series, so treat `halflife` and `max_rows`
-as hyper-parameters and choose them by out-of-sample evaluation (Pesaran & Timmermann
+as hyper-parameters and choose them by out-of-sample evaluation (Pesaran and Timmermann
 2007), which is [`tune`](@ref) over a backtest. Both are tunable fields. Every fold
 refits, so each fold weights and cuts relative to its own last training row:
 
@@ -205,7 +205,7 @@ A global model minimises the loss over all pooled rows, so a long series dominat
 short one. [`EqualPerSeries`](@ref)`()` gives every series the same total weight. The
 weights have mean 1 over the rows a model trains on, like those of `Recency`.
 Weighting by the inverse of the cluster size is a standard rule for clustered data when
-the cluster size is informative (Williamson, Datta & Satten 2003). Here series `a` has 300
+the cluster size is informative (Williamson, Datta and Satten 2003). Here series `a` has 300
 rows at level 10 and series `b` has 40 rows at level 20:
 
 ```@example tsc
