@@ -151,8 +151,9 @@ end
         big_m = big(2)^70
         for (T, name) in ((Mase, "Mase"), (Rmsse, "Rmsse"))
             @test_throws ArgumentError T(big_m)
-            @test_throws "$name seasonality m must be at most $(typemax(Int)), got " *
-                         "$big_m. " * replace(eg, "%s" => name) * "." T(big_m)
+            @test_throws "$name seasonality m must be a whole number between " *
+                         "$(typemin(Int)) and $(typemax(Int)), got $big_m. " *
+                         replace(eg, "%s" => name) * "." T(big_m)
         end
         @test_throws "mase needs length(y_train) > m; got length(y_train)=3 with " *
                      "m=12. Pass a longer y_train or a smaller m." Mase(12)(

@@ -24,10 +24,15 @@ function normalize_table(data)
     return tbl
 end
 
-# A Bool is an Integer, so true would pass as 1.
+# A Bool is an Integer; a wider Integer may overflow Int.
 function _nobool(x, what::AbstractString, fix::AbstractString; noun="whole number")
     x isa Bool && throw(ArgumentError(
         "$what must be a $noun, not the Bool $x. $fix"))
+    if x isa Integer && !(typemin(Int) ≤ x ≤ typemax(Int)) && noun == "whole number"
+        throw(ArgumentError(
+            "$what must be a whole number between $(typemin(Int)) and " *
+            "$(typemax(Int)), got $x. $fix"))
+    end
     return nothing
 end
 

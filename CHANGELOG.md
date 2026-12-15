@@ -680,6 +680,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A whole-number argument outside the `Int` range (a `BigInt`, an `Int128`, a `UInt64`
+  above `typemax(Int)`, or for `Lag` a float such as `2.0^70`) now throws an `ArgumentError`
+  with the value and the fix, not an `InexactError`, in every constructor and in `forecast`,
+  `forecast_samples`, `backtest` and `tune`.
 - Corrected docstrings: `SplitConformal` (theory of Chernozhukov, Wüthrich and Zhu 2018 and
   of Vovk et al. 2020), `LastScale` (benefit stated for panels and models that are not
   scale-free), `LogRatio`, `Direct` (Marcellino, Stock and Watson 2006), `mase` and

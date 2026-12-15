@@ -527,4 +527,123 @@ end
         fsb = FeatureSet(Lag(1), ThirdPartyExog.BrokenCols(:c))
         @test_throws ErrorException("boom in inputcolumns") exogcols(fsb)
     end
+
+    @testset "an integer beyond the Int range is an ArgumentError, no InexactError" begin
+        lo, hi = typemin(Int), typemax(Int)
+        big = BigInt(2)^70
+        range_msg(what, v) =
+            "$what must be a whole number between $lo and $hi, got $v. "
+        PI = MachineLearningForecast.PoolIntervals
+        cases = (
+            ("SeasonalNaive period", () -> SeasonalNaive(big)),
+            ("SplitConformal holdout", () -> SplitConformal(holdout=big)),
+            ("SeasonalConformal holdout", () -> SeasonalConformal(holdout=big, period=7)),
+            ("SeasonalConformal period", () -> SeasonalConformal(holdout=60, period=big)),
+            ("Direct max_horizon", () -> Direct(big)),
+            ("Diff k", () -> Diff(big)),
+            ("Diff lag", () -> Diff(1; lag=big)),
+            ("Fourier order", () -> Fourier(7, big)),
+            ("ExogenousLag k", () -> ExogenousLag(:price, big)),
+            ("CustomFeature minhistory", () -> CustomFeature(:c, sum, big)),
+            ("LastScale k", () -> LastScale(big)),
+            ("Deseasonalize period", () -> Deseasonalize(big)),
+            ("LogRatio window", () -> LogRatio(big)),
+            ("Difference lag", () -> Difference(big)),
+            ("RandomSearch n", () -> RandomSearch(big)),
+            ("RollingMean window", () -> RollingMean(big)),
+            ("RollingMean lag", () -> RollingMean(7; lag=big)),
+            ("RollingStd window", () -> RollingStd(big)),
+            ("RollingStd lag", () -> RollingStd(7; lag=big)),
+            ("RollingMin window", () -> RollingMin(big)),
+            ("RollingMin lag", () -> RollingMin(7; lag=big)),
+            ("RollingMax window", () -> RollingMax(big)),
+            ("RollingMax lag", () -> RollingMax(7; lag=big)),
+            ("RollingMedian window", () -> RollingMedian(big)),
+            ("RollingMedian lag", () -> RollingMedian(7; lag=big)),
+            ("RollingQuantile window", () -> RollingQuantile(big, 0.5)),
+            ("RollingQuantile lag", () -> RollingQuantile(7, 0.5; lag=big)),
+            ("EWM lag", () -> EWM(0.3; lag=big)),
+            ("max_rows", () -> Forecaster(TestModels.LinAR(1.0, 0.0); features=fs,
+                                          freq=Day(1), max_rows=big)),
+            ("PoolIntervals period", () -> PI(big)),
+            ("samples", () -> PI(12; samples=big)),
+            ("ConformalSeasonalPool period",
+             () -> ConformalSeasonalPool(big; freq=Day(1))),
+            ("Mase seasonality m", () -> Mase(big)),
+            ("Rmsse seasonality m", () -> Rmsse(big)),
+        )
+        for (what, thunk) in cases
+            err = try thunk() catch e; e end
+            @test err isa ArgumentError
+            err isa ArgumentError && @test occursin(range_msg(what, big), err.msg)
+        end
+
+        @testset "other integer types" begin
+            @test_throws range_msg("SeasonalNaive period", Int128(2)^70) SeasonalNaive(
+                Int128(2)^70)
+            @test_throws range_msg("Direct max_horizon", typemax(UInt64)) Direct(
+                typemax(UInt64))
+            @test_throws range_msg("RollingMean lag", BigInt(hi) + 1) RollingMean(
+                7; lag=BigInt(hi) + 1)
+            @test_throws range_msg("Diff k", BigInt(lo) - 1) Diff(BigInt(lo) - 1)
+            @test_throws range_msg("Mase seasonality m", typemax(UInt64)) Mase(
+                typemax(UInt64))
+        end
+
+        @testset "Lag" begin
+            lagmsg(v) = "lag must be at most $hi, got Lag($v). Use e.g. Lag(7)."
+            @test_throws lagmsg(big) Lag(big)
+            @test_throws lagmsg(2.0^70) Lag(2.0^70)
+            @test_throws lagmsg(2.0^63) Lag(2.0^63)
+            @test_throws lagmsg(typemax(UInt64)) Lag(typemax(UInt64))
+            @test_throws lagmsg(Int128(2)^70) Lag(Int128(2)^70)
+            @test_throws "lag must be ≥ 1, got Lag($(-big)), which" Lag(-big)
+        end
+
+        @testset "call time" begin
+            dfc = (ds=collect(Date(2022, 1, 1):Day(1):Date(2022, 4, 10)),
+                   y=Float64.(1:100))
+            fc = mk(; features=FeatureSet(Lag(1)))
+            fitted = fit(fc, dfc)
+            grid = (model=[TestModels.LinAR(1.0, 0.0)],)
+            bt = (horizon=10, initial=60, step=10)
+            @test_throws range_msg("forecast horizon h", big) forecast(fitted, big)
+            @test_throws range_msg("forecast horizon h", big) forecast_samples(fitted, big)
+            @test_throws range_msg("forecast horizon h", typemax(UInt64)) forecast(
+                fitted, typemax(UInt64))
+            for (kw, what) in ((:horizon, "horizon"), (:initial, "initial"),
+                               (:step, "step"))
+                args = merge(bt, NamedTuple{(kw,)}((big,)))
+                @test_throws range_msg("backtest $what", big) backtest(fc, dfc; args...)
+                @test_throws range_msg("tune $what", big) tune(
+                    fc, dfc; grid=grid, args...)
+            end
+            @test_throws range_msg("backtest step", -big) backtest(
+                fc, dfc; horizon=10, initial=60, step=-big)
+            @test_throws range_msg("tune step", -big) tune(
+                fc, dfc; grid=grid, horizon=10, initial=60, step=-big)
+            @test_throws range_msg("backtest windows", big) backtest(
+                fc, dfc; horizon=10, windows=big)
+            @test_throws range_msg("tune windows", big) tune(
+                fc, dfc; grid=grid, horizon=10, windows=big)
+            @test_throws range_msg("backtest windows", Int128(2)^70) backtest(
+                fc, dfc; horizon=10, windows=Int128(2)^70)
+            @test_throws range_msg("max_evals", big) tune(
+                fc, dfc; grid=grid, max_evals=big, bt...)
+            @test_throws range_msg("mase seasonality m", big) mase(
+                [1.0], [1.0]; y_train=[1.0, 2.0], m=big)
+            @test_throws range_msg("rmsse seasonality m", big) rmsse(
+                [1.0], [1.0]; y_train=[1.0, 2.0], m=big)
+        end
+
+        @testset "the Int range itself is allowed" begin
+            @test Lag(typemax(Int)).k == hi
+            @test Lag(Float64(2^62)).k == 2^62
+            @test Direct(BigInt(hi)).max_horizon == hi
+            @test SeasonalNaive(Int128(7)).period == 7
+            @test RollingMean(7; lag=UInt64(3)).lag == 3
+            @test Fourier(big, 2).period == Float64(big)
+            @test Recency(big).halflife == Float64(big)
+        end
+    end
 end

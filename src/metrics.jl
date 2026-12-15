@@ -186,9 +186,6 @@ end
 
 function _season(who, m)
     _check_season(who, m, "$who(7)", "$who() (the default)")
-    m ≤ typemax(Int) || throw(ArgumentError(
-        "$who seasonality m must be at most $(typemax(Int)), got $m. Pass the season " *
-        "length in steps, e.g. $who(7) for weekly seasonality on daily data."))
     return Int(m)
 end
 

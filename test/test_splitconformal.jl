@@ -13,7 +13,7 @@ dtree() = DecisionTreeRegressor(max_depth=3, rng=StableRNG(1))
                      freq=Month(1), id=:unique_id)
     csp = ConformalSeasonalPool(12; freq=Month(1), rng=StableRNG(9))
 
-    # Recorded at dd55ba3 under --check-bounds=yes.
+    # Recorded at dd55ba3.
     @testset "the point fit gives the pre-seam forecasts" begin
         plain = [16.5, 9.25, 5.625, 3.8125]
         for fit_ in (C._fit_spec, C._fit_point)
@@ -2495,7 +2495,7 @@ end
     end
 
     @testset "plain and CSP backtests are unchanged" begin
-        # Literals of b8ea2cb, equal at 69c57ef, --check-bounds=yes.
+        # Literals of b8ea2cb, equal at 69c57ef.
         t = collect(Date(2020, 1, 1):Month(1):Date(2022, 12, 1))
         y = [10.0 + mod1(i, 12) + i / 4 for i in 1:36]
         pfc = Forecaster(LinAR(0.5, 1.0); features=FeatureSet(Lag(1)), freq=Month(1),

@@ -328,6 +328,8 @@ struct Lag <: TargetFeature
         k ≥ 1 || throw(ArgumentError(
             "lag must be ≥ 1, got Lag($k), which would leak the current or a future " *
             "target. Use Lag(1) or a larger lag."))
+        k ≤ typemax(Int) || throw(ArgumentError(
+            "lag must be at most $(typemax(Int)), got Lag($k). Use e.g. Lag(7)."))
         new(k)
     end
 end
