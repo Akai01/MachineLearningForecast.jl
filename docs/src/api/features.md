@@ -30,6 +30,7 @@ Calendar
 Fourier
 Exogenous
 ExogenousLag
+StaticCovariate
 CustomFeature
 MachineLearningForecast.AbstractFeature
 TargetFeature

@@ -116,7 +116,11 @@ end
 function _past_history(fs::FeatureSet, tbl::NamedTuple, t)
     past = Dict{Symbol,Vector{Float64}}()
     for f in fs.features, c in pastcolumns(f)
-        haskey(past, c) || (past[c] = _past_column(tbl, c, f, t))
+        if haskey(past, c)
+            _check_past(f, past[c], c, t)
+        else
+            past[c] = _past_column(tbl, c, f, t)
+        end
     end
     return past
 end

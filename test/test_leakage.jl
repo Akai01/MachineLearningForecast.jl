@@ -398,4 +398,45 @@
             end
         end
     end
+
+    @testset "StaticCovariate reads only the covariate before the row" begin
+        f = StaticCovariate(:x)
+        cst = fill(4.0, n)
+        col = only(last.(columns(f, y, t, (ds=t, y=y, x=cst))))
+        @testset "each training value is a function of the earlier rows" begin
+            for i in 2:n
+                row = rowvalues(f, y[1:(i - 1)], t[i], i - 1, nothing;
+                                past=(x=cst[1:(i - 1)],))
+                @test row == [col[i]]
+            end
+            @test ismissing(col[1])
+        end
+
+        @testset "a rewrite after any cut is refused, never absorbed" begin
+            for t0 in 1:(n - 1), v in junk
+                x2 = copy(cst)
+                x2[(t0 + 1):end] .= v
+                @test_throws "is not constant" columns(f, y, t, (ds=t, y=y, x=x2))
+            end
+        end
+
+        fs = FeatureSet(Lag(1), StaticCovariate(:x), Exogenous(:promo))
+        mh = M.minhistory(fs)
+        const1 = [(t=t, y=y, promo=promo, x=cst)]
+        constr = [merge(s, (x=fill(2.0k, length(s.y)),)) for (k, s) in enumerate(ragged)]
+        shapes = ((const1, [[c] for c in (mh + 4):(n - 3)], false),
+                  (constr, [[c + o for o in offs] for c in (mh + 6):26], true))
+        @testset "end to end, $(nameof(typeof(strat))), panel=$panel" for
+                strat in (Recursive(), Direct(3)), (series, cuts, panel) in shapes
+            @test length(cuts) > 10
+            @test skewed_cuts(fs, strat, series, cuts; panel) == Int[]
+        end
+
+        @testset "a constant computed from the whole series is the caller's leak" begin
+            whole = columns(f, y, t, (ds=t, y=y, x=fill(mean(y), n)))
+            prefix = columns(f, y[1:20], t[1:20], (ds=t[1:20], y=y[1:20],
+                                                   x=fill(mean(y[1:20]), 20)))
+            @test only(last.(whole))[5] != only(last.(prefix))[5]
+        end
+    end
 end

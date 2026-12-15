@@ -190,8 +190,9 @@ end
             xm = Union{Missing,Float64}[x...]; xm[3] = missing
             m = msg(() -> columns(f, y, t, (ds=t, y=y, x=xm)))
             @test occursin("column :x, read by ", m) && occursin("PastProbe(", m)
-            @test occursin("has a missing value at time 2022-01-03. A lagged covariate " *
-                           "column must be complete: impute it first (NaN is allowed).", m)
+            @test occursin("has a missing value at time 2022-01-03. A covariate " *
+                           "column read from its history must be complete: impute it " *
+                           "first (NaN is allowed).", m)
             # A missing in the first rows is refused, unlike Exogenous.
             xm1 = Union{Missing,Float64}[x...]; xm1[1] = missing
             @test msg(() -> columns(f, y, t, (ds=t, y=y, x=xm1))) != ""
@@ -1029,8 +1030,8 @@ end
         xm = Union{Missing,Float64}[d.x...]; xm[1] = missing
         m = msg(() -> fit(spec(TestModels.MeanModel()), merge(nox, (x=xm,))))
         @test m == "column :x, read by ExogenousLag(:x, 3), has a missing value at " *
-                   "time 2022-01-01. A lagged covariate column must be complete: " *
-                   "impute it first (NaN is allowed)."
+                   "time 2022-01-01. A covariate column read from its history " *
+                   "must be complete: impute it first (NaN is allowed)."
         xs = Any[d.x...]; xs[7] = "a"
         @test_throws "non-numeric value \"a\" (type String)" fit(
             spec(TestModels.MeanModel()), merge(nox, (x=xs,)))
@@ -1333,6 +1334,604 @@ end
         r = tune(base, d; grid=(strategy=[Recursive(), Direct(3)],), horizon=3,
                  initial=80, step=10, metric=mae)
         @test all(ismissing, r.table.error)
+    end
+end
+
+@testset "StaticCovariate" begin
+    M = MachineLearningForecast
+    day(k) = Date(2022, 1, 1) + Day(k - 1)
+    # Dyadic values, so equalities hold exactly.
+    yval(k, level) = level + k / 4 + mod(3k, 7)
+    pval(k, level) = level + 50 + k / 4 + mod(7k, 5)
+    sizes, regions = (3.0, 5.0, 8.0), (1.0, 2.0, 2.0)
+    function single(n; size=3.0)
+        return (ds=[day(k) for k in 1:n], y=[yval(k, 0.0) for k in 1:n],
+                size=fill(size, n), region=fill(2.0, n),
+                price=[pval(k, 0.0) for k in 1:n], promo=Float64[mod(k, 3) for k in 1:n])
+    end
+    function panel(lens)
+        ids, ds, y, sz, rg, pr, pm = String[], Date[], Float64[], Float64[], Float64[],
+                                     Float64[], Float64[]
+        for (j, n) in enumerate(lens), k in 1:n
+            push!(ids, string('a' + j - 1))
+            push!(ds, day(k))
+            push!(y, yval(k, 10.0 * j))
+            push!(sz, sizes[j])
+            push!(rg, regions[j])
+            push!(pr, pval(k, 10.0 * j))
+            push!(pm, mod(k + j, 3))
+        end
+        return (unique_id=ids, ds=ds, y=y, size=sz, region=rg, price=pr, promo=pm)
+    end
+    without(d, c) = NamedTuple{Tuple(filter(!=(c), collect(keys(d))))}(d)
+    spec(model; feats=[Lag(1), StaticCovariate(:size)], strat=Recursive(), id=nothing,
+         kw...) = Forecaster(model; features=FeatureSet(feats...), strategy=strat,
+                             freq=Day(1), id, kw...)
+    echo(col; kw...) = spec(TestModels.EchoColumn(col); kw...)
+    function msg(f)
+        try
+            f()
+        catch err
+            err isa ArgumentError || rethrow()
+            return err.msg
+        end
+        return ""
+    end
+    notconst(feat, c, v1, t1, v2, t2) =
+        "column :$c, read by $feat, is not constant: it is $v1 at time $t1 and $v2 " *
+        "at time $t2. A static covariate has one value per series. Use Exogenous for " *
+        "a covariate known in the future, or ExogenousLag for one observed up to the " *
+        "origin."
+    # Each series' constant, h times, series after series.
+    rep(h, vals) = reduce(vcat, [fill(v, h) for v in vals])
+    ns = (40, 33, 28)
+
+    @testset "the feature object" begin
+        f = StaticCovariate(:size)
+        @test M.outputnames(f) == [:size]
+        @test M.outputnames(StaticCovariate(:size, :region)) == [:size, :region]
+        @test M.minhistory(f) == 1
+        @test M.minhistory(StaticCovariate(:size, :region)) == 1
+        @test StaticCovariate(:size, :region) == StaticCovariate([:size, :region])
+        @test hash(StaticCovariate(:size, :region)) ==
+              hash(StaticCovariate([:size, :region]))
+        @test StaticCovariate(:size) != StaticCovariate(:region)
+        @test StaticCovariate(:size, :region) != StaticCovariate(:region, :size)
+        @test hash(StaticCovariate(:size)) != hash(StaticCovariate(:region))
+        @test StaticCovariate(:size) != Exogenous(:size)
+        cols = [:a, :b]
+        g = StaticCovariate(cols)
+        push!(cols, :c)
+        @test M.outputnames(g) == [:a, :b]
+        @test M.anchor(f) == M.AtOrigin()
+        @test M.inputcolumns(f) == Symbol[]
+        @test M.pastcolumns(f) == [:size]
+        @test M.pastcolumns(StaticCovariate(:size, :region)) == [:size, :region]
+        @test f isa M.AbstractFeature
+        @test !(f isa TargetFeature) && !(f isa TimeFeature) && !(f isa ExogenousFeature)
+        @test fieldtype(StaticCovariate, :cols) === Vector{Symbol}
+        @test repr(f) == "StaticCovariate(:size)"
+        @test repr(StaticCovariate(:size, :region)) == "StaticCovariate(:size, :region)"
+        fc = spec(TestModels.MeanModel())
+        @test occursin("StaticCovariate(:size)", repr(fc.features))
+        fs = FeatureSet(Lag(1), f, ExogenousLag(:size, 2), ExogenousLag(:price, 1))
+        @test M.past_columns(fs) == [:size, :price]
+        @test M.exogenous_columns(FeatureSet(Lag(1), f)) == Symbol[]
+        @test M.minhistory(FeatureSet(Lag(1), f)) == 1
+        @test M.horizon_limit(Recursive(), FeatureSet(Lag(1), f)) == typemax(Int)
+        @test Base.isexported(M, :StaticCovariate)
+    end
+
+    @testset "constructor and set errors" begin
+        @test_throws ArgumentError StaticCovariate()
+        @test_throws "StaticCovariate needs at least one column, e.g. " *
+                     "StaticCovariate(:size)." StaticCovariate()
+        @test_throws "StaticCovariate needs at least one column" StaticCovariate(Symbol[])
+        for bad in (() -> StaticCovariate("size"), () -> StaticCovariate(1),
+                    () -> StaticCovariate(:size, "region"),
+                    () -> StaticCovariate([:a, "b"]))
+            @test_throws MethodError bad()
+        end
+        # The name clash is the set's own error.
+        @test_throws "duplicate column name :size" FeatureSet(
+            Lag(1), StaticCovariate(:size), Exogenous(:size))
+        @test_throws "duplicate column name :size" FeatureSet(
+            Lag(1), StaticCovariate(:size, :size))
+        @test_throws "duplicate column name :y_lag_1" FeatureSet(
+            Lag(1), StaticCovariate(:y_lag_1))
+        @test FeatureSet(Lag(1), StaticCovariate(:size)) isa FeatureSet
+    end
+
+    @testset "exact values" begin
+        n = 10
+        y = Float64.([3, 1, 4, 1, 5, 9, 2, 6, 5, 3])
+        t = [day(k) for k in 1:n]
+        data = (ds=t, y=y, size=fill(4.5, n), region=fill(2.0, n))
+        f = StaticCovariate(:size, :region)
+        for step0 in (0, 7)
+            acc = columns(f, y, t, data; step0)
+            @test first.(acc) == [:size, :region]
+            @test ismissing(acc[1].second[1]) && ismissing(acc[2].second[1])
+            @test acc[1].second[2:n] == fill(4.5, n - 1)
+            @test acc[2].second[2:n] == fill(2.0, n - 1)
+        end
+        @test length(columns(f, y, t, data)[1].second) == n
+        # Integer and Bool columns are numbers.
+        int = columns(StaticCovariate(:size), y, t, (ds=t, y=y, size=fill(3, n)))
+        @test int[1].second[2:n] == fill(3.0, n - 1)
+        flag = columns(StaticCovariate(:size), y, t, (ds=t, y=y, size=fill(true, n)))
+        @test flag[1].second[2:n] == fill(1.0, n - 1)
+        # 0.0 and -0.0 are equal.
+        zs = [0.0, -0.0, 0.0, -0.0, 0.0, 0.0, -0.0, 0.0, 0.0, 0.0]
+        z = columns(StaticCovariate(:size), y, t, (ds=t, y=y, size=zs))
+        @test all(==(0.0), z[1].second[2:n])
+    end
+
+    @testset "single row equals the materialised column" begin
+        n = 30
+        y = [yval(k, 0.0) for k in 1:n]
+        t = [day(k) for k in 1:n]
+        sz, rg = fill(6.25, n), fill(-2.0, n)
+        f = StaticCovariate(:size, :region)
+        for step0 in (0, 5)
+            acc = columns(f, y, t, (ds=t, y=y, size=sz, region=rg); step0)
+            for i in 2:n
+                row = rowvalues(f, view(y, 1:(i - 1)), t[i], step0 + i - 1, nothing;
+                                past=(size=view(sz, 1:(i - 1)), region=view(rg, 1:(i - 1))))
+                @test row == [acc[1].second[i], acc[2].second[i]]
+                # The stored history at forecast time, any length.
+                @test rowvalues(f, y[1:(i - 1)], t[i], step0 + i - 1, nothing;
+                                past=(size=sz, region=rg)) == [6.25, -2.0]
+            end
+        end
+        # The step does not matter, one row of history is enough.
+        @test rowvalues(f, y[1:1], t[2], 0, nothing; past=(size=sz[1:1], region=rg[1:1])) ==
+              rowvalues(f, y[1:1], t[2], 99, nothing; past=(size=sz[1:1], region=rg[1:1]))
+        # A NaN constant.
+        nn = fill(NaN, n)
+        acc = columns(StaticCovariate(:size), y, t, (ds=t, y=y, size=nn))
+        @test all(isnan, acc[1].second[2:n])
+        @test isequal(rowvalues(StaticCovariate(:size), y[1:5], t[6], 5, nothing;
+                                past=(size=nn[1:5],)), [NaN])
+    end
+
+    @testset "errors: a column that is not constant" begin
+        d = single(40)
+        feat = "StaticCovariate(:size)"
+        mean_fc = spec(TestModels.MeanModel())
+        sz = fill(3.0, 40); sz[17] = 5.0
+        m = msg(() -> fit(mean_fc, merge(d, (size=sz,))))
+        @test m == notconst(feat, :size, 3.0, "2022-01-01", 5.0, "2022-01-17")
+        @test_throws ArgumentError fit(mean_fc, merge(d, (size=sz,)))
+        # The last row, and the first.
+        sz = fill(3.0, 40); sz[40] = 3.5
+        @test msg(() -> fit(mean_fc, merge(d, (size=sz,)))) ==
+              notconst(feat, :size, 3.0, "2022-01-01", 3.5, "2022-02-09")
+        sz = fill(3.0, 40); sz[1] = 4.0
+        @test msg(() -> fit(mean_fc, merge(d, (size=sz,)))) ==
+              notconst(feat, :size, 4.0, "2022-01-01", 3.0, "2022-01-02")
+        # A NaN among numbers, either way round.
+        sz = fill(3.0, 40); sz[10] = NaN
+        @test msg(() -> fit(mean_fc, merge(d, (size=sz,)))) ==
+              notconst(feat, :size, 3.0, "2022-01-01", NaN, "2022-01-10")
+        sz = fill(NaN, 40); sz[10] = 3.0
+        @test msg(() -> fit(mean_fc, merge(d, (size=sz,)))) ==
+              notconst(feat, :size, NaN, "2022-01-01", 3.0, "2022-01-10")
+        # Also under Direct, with a second column that is fine.
+        for strat in (Recursive(), Direct(3))
+            feats = [Lag(1), StaticCovariate(:region, :size)]
+            fc = spec(TestModels.MeanModel(); feats, strat)
+            sz = fill(3.0, 40); sz[2] = 4.0
+            @test msg(() -> fit(fc, merge(d, (size=sz,)))) ==
+                  notconst("StaticCovariate(:region, :size)", :size, 3.0, "2022-01-01",
+                           4.0, "2022-01-02")
+        end
+        # The target column is refused by the set's own guard.
+        @test_throws "the feature set produces a column named :y, which is the target " *
+                     "column" fit(spec(TestModels.MeanModel();
+                                       feats=[Lag(1), StaticCovariate(:y)]), d)
+        # A panel names the series.
+        dp = panel(ns)
+        sz = copy(dp.size)
+        idx = findall(==("b"), dp.unique_id)
+        sz[idx[5]] = 9.0
+        m = msg(() -> fit(spec(TestModels.MeanModel(); id=:unique_id),
+                          merge(dp, (size=sz,))))
+        @test m == "series unique_id=\"b\": " *
+                   notconst(feat, :size, 5.0, "2022-01-01", 9.0, "2022-01-05")
+        # Series constant at different values are fine.
+        @test fit(spec(TestModels.MeanModel(); id=:unique_id), dp) isa M.FittedForecaster
+        # Dropped rows are not seen by the model or the check.
+        sz = fill(3.0, 40); sz[1] = 9.0
+        fc = spec(TestModels.MeanModel(); transform=Difference(1))
+        @test fit(fc, merge(d, (size=sz,))) isa M.FittedForecaster
+        sz[2] = 9.0
+        @test_throws "is not constant: it is 9.0 at time 2022-01-02 and 3.0" fit(
+            fc, merge(d, (size=sz,)))
+        # A lagged twin of the column listed first hides nothing.
+        both = spec(TestModels.MeanModel(); feats=[Lag(1), ExogenousLag(:size, 2),
+                                                   StaticCovariate(:size)])
+        sz = fill(3.0, 40); sz[17] = 5.0
+        @test msg(() -> fit(both, merge(d, (size=sz,)))) ==
+              notconst(feat, :size, 3.0, "2022-01-01", 5.0, "2022-01-17")
+        @test fit(both, d) isa M.FittedForecaster
+    end
+
+    @testset "errors: missing, Inf, text, a column that is absent" begin
+        d = single(40)
+        mean_fc = spec(TestModels.MeanModel())
+        sm = Union{Missing,Float64}[d.size...]; sm[20] = missing
+        @test msg(() -> fit(mean_fc, merge(d, (size=sm,)))) ==
+              "column :size, read by StaticCovariate(:size), has a missing value at " *
+              "time 2022-01-20. A covariate column read from its history must be " *
+              "complete: impute it first (NaN is allowed)."
+        sm = Union{Missing,Float64}[fill(missing, 40)...]
+        @test_throws "has a missing value at time 2022-01-01" fit(
+            mean_fc, merge(d, (size=sm,)))
+        for bad in (Inf, -Inf)
+            sz = fill(3.0, 40); sz[9] = bad
+            @test_throws "has the infinite value $bad at time 2022-01-09 in the " *
+                         "training data" fit(mean_fc, merge(d, (size=sz,)))
+            @test_throws "has the infinite value $bad at time 2022-01-01" fit(
+                mean_fc, merge(d, (size=fill(bad, 40),)))
+        end
+        # Categories need numeric encoding, even when constant.
+        @test_throws "non-numeric value :big (type Symbol)" fit(
+            mean_fc, merge(d, (size=fill(:big, 40),)))
+        @test_throws "non-numeric value \"large\"" fit(
+            mean_fc, merge(d, (size=Any[fill(3.0, 39); "large"],)))
+        @test_throws "non-numeric value \"large\" (type String)" fit(
+            mean_fc, merge(d, (size=fill("large", 40),)))
+        @test_throws "Encode categorical columns numerically first." fit(
+            mean_fc, merge(d, (size=fill("large", 40),)))
+        # The column is absent.
+        nos = without(d, :size)
+        m = msg(() -> fit(mean_fc, nos))
+        @test m == "feature StaticCovariate(:size) reads the history of column :size, " *
+                   "which is not present in the data. Available columns: ds, y, region, " *
+                   "price, promo. Add column :size to the data (with_history needs it " *
+                   "too), or remove the feature."
+        m = msg(() -> fit(spec(TestModels.MeanModel(); id=:unique_id),
+                          without(panel((30, 20)), :size)))
+        @test startswith(m, "series unique_id=\"a\": feature StaticCovariate(:size) " *
+                            "reads the history of column :size, which is not present")
+        # Other columns of the set may be absent.
+        @test fit(spec(TestModels.MeanModel(); feats=[Lag(1), StaticCovariate(:size)]),
+                  without(d, :price)) isa M.FittedForecaster
+    end
+
+    @testset "history too short" begin
+        mk(; kw...) = spec(TestModels.MeanModel(); kw...)
+        m = msg(() -> fit(mk(), single(1)))
+        @test startswith(m, "not enough data: the feature set needs 1 history row")
+        # Two rows are one training row.
+        f = fit(echo(:size), single(2))
+        @test forecast(f, 1).y_hat == [3.0]
+        @test forecast(f, 5).y_hat == fill(3.0, 5)
+        f = fit(echo(:size; strat=Direct(2)), single(3))
+        @test forecast(f, 2).y_hat == fill(3.0, 2)
+        # Only StaticCovariate in the set: still one row lost.
+        f = fit(echo(:size; feats=[StaticCovariate(:size)]), single(2))
+        @test forecast(f, 2).y_hat == fill(3.0, 2)
+        @test startswith(msg(() -> fit(echo(:size; feats=[StaticCovariate(:size)]),
+                                       single(1))), "not enough data:")
+        # A panel skips the one-row series, with the warning.
+        dp = panel((40, 1))
+        f = @test_logs (:warn, r"skipping 1 series") fit(mk(; id=:unique_id), dp)
+        @test [s.id for s in f.series] == ["a"]
+        # A constant is checked even on two rows.
+        @test_throws "is not constant: it is 3.0 at time 2022-01-01 and 4.0 at time " *
+                     "2022-01-02" fit(mk(), merge(single(2), (size=[3.0, 4.0],)))
+    end
+
+    @testset "forecast: no future, Recursive and Direct, single and panel" begin
+        d = single(40)
+        dp = panel(ns)
+        for strat in (Recursive(), Direct(3))
+            f = fit(echo(:size; strat), d)
+            @test forecast(f, 3).y_hat == fill(3.0, 3)
+            @test forecast(f, 1).y_hat == [3.0]
+            fp = fit(echo(:size; strat, id=:unique_id), dp)
+            @test forecast(fp, 3).y_hat == rep(3, sizes)
+            @test forecast(fp, 1).y_hat == collect(sizes)
+            # Two columns.
+            fr = fit(echo(:region; feats=[Lag(1), StaticCovariate(:size, :region)], strat,
+                          id=:unique_id), dp)
+            @test forecast(fr, 3).y_hat == rep(3, regions)
+        end
+        # Recursive has no horizon limit, unlike ExogenousLag.
+        f = fit(echo(:size), d)
+        @test forecast(f, 50).y_hat == fill(3.0, 50)
+        # The constant of a series is its own, whatever its length.
+        fp = fit(echo(:size; id=:unique_id), dp)
+        @test forecast(fp, 40).y_hat == rep(40, sizes)
+        # A NaN constant reaches the model.
+        fnan = fit(echo(:size), merge(d, (size=fill(NaN, 40),)))
+        @test all(isnan, forecast(fnan, 2).y_hat)
+    end
+
+    @testset "forecast ignores a future table, with the warning" begin
+        d = single(40)
+        f = fit(echo(:size), d)
+        fut = (ds=[day(41), day(42)], size=[99.0, 99.0])
+        out = @test_logs (:warn, "`future` was passed but the feature set has no " *
+                                 "Exogenous features; it will be ignored.") forecast(
+            f, 2; future=fut)
+        @test out.y_hat == fill(3.0, 2)
+        @test forecast(f, 2).y_hat == out.y_hat
+    end
+
+    @testset "a mixed set with Exogenous and ExogenousLag" begin
+        feats = [Lag(1), Exogenous(:promo), ExogenousLag(:price, 2), StaticCovariate(:size)]
+        d = single(40)
+        fut(ds, pm) = (ds=ds, promo=pm)
+        fpromo = [7.0, 8.0]
+        for strat in (Recursive(), Direct(2))
+            f = fit(echo(:size; feats, strat), d)
+            @test forecast(f, 2; future=fut([day(41), day(42)], fpromo)).y_hat ==
+                  fill(3.0, 2)
+            f = fit(echo(:promo; feats, strat), d)
+            @test forecast(f, 2; future=fut([day(41), day(42)], fpromo)).y_hat == fpromo
+            # future carries promo only, not size or price.
+            @test_throws ArgumentError forecast(f, 2)
+            @test_throws "promo" forecast(f, 2; future=(ds=[day(41), day(42)],
+                                                         size=[3.0, 3.0]))
+        end
+        # ExogenousLag keeps its limit; StaticCovariate adds none.
+        f = fit(echo(:size; feats), d)
+        @test_throws "ExogenousLag(:price, 2) limits Recursive forecasts to 2 steps" (
+            forecast(f, 3; future=fut(day.(41:43), [1.0, 2.0, 3.0])))
+        # A ragged panel.
+        dp = panel(ns)
+        futp = (unique_id=repeat(["a", "b", "c"], inner=2),
+                ds=reduce(vcat, [[day(n + 1), day(n + 2)] for n in ns]),
+                promo=Float64[1, 2, 3, 4, 5, 6])
+        for strat in (Recursive(), Direct(2))
+            fp = fit(echo(:size; feats, strat, id=:unique_id), dp)
+            @test forecast(fp, 2; future=futp).y_hat == rep(2, sizes)
+            fp = fit(echo(:price_lag_2; feats, strat, id=:unique_id), dp)
+            # Direct reads x[T+1-2] at every step, Recursive moves on.
+            want = [strat isa Direct ? [pval(n - 1, 10.0j), pval(n - 1, 10.0j)] :
+                    [pval(n - 1, 10.0j), pval(n, 10.0j)] for (j, n) in enumerate(ns)]
+            @test forecast(fp, 2; future=futp).y_hat == reduce(vcat, want)
+        end
+        # The same column read by both kinds of feature.
+        both = [Lag(1), ExogenousLag(:size, 1), StaticCovariate(:size)]
+        f = fit(echo(:size_lag_1; feats=both), d)
+        @test forecast(f, 1).y_hat == [3.0]
+    end
+
+    @testset "with_history" begin
+        d = single(40)
+        dp = panel(ns)
+        for strat in (Recursive(), Direct(3))
+            f = fit(echo(:size; strat), d)
+            @test forecast(with_history(f, d), 3).y_hat == forecast(f, 3).y_hat
+            longer = single(55; size=3.0)
+            @test forecast(with_history(f, longer), 3).y_hat == fill(3.0, 3)
+            # A new history may carry another constant.
+            g = with_history(f, single(55; size=7.0))
+            @test forecast(g, 3).y_hat == fill(7.0, 3)
+            @test only(g.series).past[:size] == fill(7.0, 55)
+            # But not a changing one.
+            sz = fill(3.0, 55); sz[50] = 4.0
+            m = msg(() -> with_history(f, merge(longer, (size=sz,))))
+            @test m == "with_history: " *
+                       notconst("StaticCovariate(:size)", :size, 3.0, "2022-01-01", 4.0,
+                                "2022-02-19")
+            # The column is missing from the history.
+            m = msg(() -> with_history(f, without(longer, :size)))
+            @test startswith(m, "with_history: feature StaticCovariate(:size) reads the " *
+                                "history of column :size, which is not present")
+            # The lagged twin listed first hides nothing.
+            fb = fit(echo(:size; feats=[Lag(1), ExogenousLag(:size, 2),
+                                        StaticCovariate(:size)], strat), d)
+            @test startswith(msg(() -> with_history(fb, merge(longer, (size=sz,)))),
+                             "with_history: column :size, read by " *
+                             "StaticCovariate(:size), is not constant")
+            # Panel.
+            fp = fit(echo(:size; strat, id=:unique_id), dp)
+            @test forecast(with_history(fp, dp), 3).y_hat == forecast(fp, 3).y_hat
+            sp = copy(dp.size)
+            sp[findall(==("c"), dp.unique_id)[7]] = 1.0
+            m = msg(() -> with_history(fp, merge(dp, (size=sp,))))
+            @test m == "with_history: series unique_id=\"c\": " *
+                       notconst("StaticCovariate(:size)", :size, 8.0, "2022-01-01", 1.0,
+                                "2022-01-07")
+            # Each series follows its own new constant.
+            g = with_history(fp, merge(dp, (size=dp.size .+ 10,)))
+            @test forecast(g, 2).y_hat == rep(2, sizes .+ 10)
+        end
+
+        @testset "a new id is a cold start under its own constant" begin
+            fp = fit(echo(:size; id=:unique_id), panel((40, 33)))
+            hist = panel((40, 33, 20))
+            g = with_history(fp, hist)
+            @test nseries(g) == 3 && [s.id for s in g.series] == ["a", "b", "c"]
+            @test forecast(g, 3).y_hat == rep(3, sizes)
+            # A new id with a changing constant is refused, named.
+            sp = copy(hist.size)
+            sp[findall(==("c"), hist.unique_id)[10]] = 0.0
+            m = msg(() -> with_history(fp, merge(hist, (size=sp,))))
+            @test startswith(m, "with_history: series unique_id=\"c\": column :size, " *
+                                "read by StaticCovariate(:size), is not constant")
+            # A new id of two rows (one training row) forecasts.
+            g = with_history(fp, panel((40, 33, 2)))
+            @test forecast(g, 2).y_hat == rep(2, sizes)
+        end
+    end
+
+    @testset "backtest, single series" begin
+        n = 60
+        d = single(n)
+        bt(fc, data; kw...) = backtest(fc, data; horizon=2, initial=30, step=5,
+                                       metrics=(mae,), kw...)
+        for strat in (Recursive(), Direct(2))
+            base = bt(echo(:size; strat), d)
+            folds = unique(base.forecasts.fold)
+            @test length(folds) > 4
+            @test all(==(3.0), base.forecasts.y_hat)
+            # A column that differs after the last origin is unread.
+            last_origin = 30 + 5 * (length(folds) - 1)
+            late = copy(d.size); late[(last_origin + 1):n] .= 9.0
+            alt = bt(echo(:size; strat), merge(d, (size=late,)))
+            @test alt.forecasts.y_hat == base.forecasts.y_hat
+            # Non-vacuity: a different constant reaches the forecasts.
+            @test all(==(4.5), bt(echo(:size; strat), single(n; size=4.5)).forecasts.y_hat)
+        end
+        # A change inside a fold's training rows refuses that fold.
+        TestModels.FIT_COUNT[] = 0
+        mid = fill(3.0, n); mid[33:end] .= 4.0
+        fc = spec(TestModels.CountFit())
+        m = msg(() -> bt(fc, merge(d, (size=mid,))))
+        @test startswith(m, "backtest fold 2 (origin 2022-02-04): column :size, read by " *
+                            "StaticCovariate(:size), is not constant: it is 3.0 at time " *
+                            "2022-01-01 and 4.0 at time 2022-02-02.")
+        @test TestModels.FIT_COUNT[] == 1
+        # Held-out rows may differ from the training rows.
+        held = fill(3.0, n); held[31:end] .= 8.0
+        r = backtest(echo(:size), merge(d, (size=held,)); horizon=2, initial=30, step=30)
+        @test length(r.forecasts.y_hat) == 2 && r.forecasts.y_hat == fill(3.0, 2)
+        # Two models and a transform.
+        for make in (() -> DecisionTreeRegressor(max_depth=3, rng=StableRNG(1)),
+                     () -> EvoTreeRegressor(nrounds=5))
+            r = bt(spec(make(); transform=LastScale(3)), d)
+            @test all(isfinite, r.forecasts.y_hat)
+        end
+    end
+
+    @testset "backtest, panel" begin
+        dp = panel((60, 50, 45))
+        bt(fc, data; kw...) = backtest(fc, data; horizon=2, initial=30, step=5,
+                                       metrics=(mae,), kw...)
+        for strat in (Recursive(), Direct(2))
+            base = bt(echo(:size; strat, id=:unique_id), dp)
+            folds = unique(base.forecasts.fold)
+            @test length(folds) > 2
+            ids = base.forecasts.unique_id
+            @test base.forecasts.y_hat == [sizes[findfirst(==(i), ("a", "b", "c"))]
+                                           for i in ids]
+            # A rewrite after a series' last fold changes nothing.
+            late = copy(dp.size)
+            late[(dp.unique_id .== "a") .& (dp.ds .> day(56))] .= 9.0
+            alt = bt(echo(:size; strat, id=:unique_id), merge(dp, (size=late,)))
+            @test alt.forecasts.y_hat == base.forecasts.y_hat
+        end
+        # A change in b's training rows names the fold and series.
+        TestModels.FIT_COUNT[] = 0
+        mid = copy(dp.size)
+        mid[(dp.unique_id .== "b") .& (dp.ds .> day(33))] .= 1.0
+        cf = spec(TestModels.CountFit(); id=:unique_id)
+        m = msg(() -> bt(cf, merge(dp, (size=mid,))))
+        @test startswith(m, "backtest fold 2 (origin 2022-02-04): series unique_id=" *
+                            "\"b\": column :size, read by StaticCovariate(:size), is not " *
+                            "constant: it is 5.0 at time 2022-01-01 and 1.0 at time " *
+                            "2022-02-03.")
+        @test TestModels.FIT_COUNT[] == 1
+        # Two models.
+        for make in (() -> DecisionTreeRegressor(max_depth=3, rng=StableRNG(1)),
+                     () -> EvoTreeRegressor(nrounds=5))
+            r = bt(spec(make(); id=:unique_id), dp)
+            @test all(isfinite, r.forecasts.y_hat)
+        end
+    end
+
+    @testset "SplitConformal and SeasonalConformal" begin
+        c = 15
+        iv = SplitConformal(holdout=c)
+        for strat in (Recursive(), Direct(2))
+            n = 60
+            d = single(n)
+            f = fit(echo(:size; strat, intervals=iv), d)
+            E = only(getfield(f, :calibration))
+            @test size(E, 1) == c
+            for i in 1:c, j in 1:size(E, 2)
+                o = n - c + i - 1
+                if o + j ≤ n
+                    @test E[i, j] == d.y[o + j] - 3.0
+                else
+                    @test isnan(E[i, j])
+                end
+            end
+            out = forecast(f, 2; levels=[80])
+            @test out.y_hat == fill(3.0, 2) && all(out.lo_80 .< out.hi_80)
+            # One triangle per series, each against its own constant.
+            dp = panel((60, 50, 45))
+            fp = fit(echo(:size; strat, id=:unique_id, intervals=iv), dp)
+            Es = getfield(fp, :calibration)
+            @test length(Es) == 3
+            for (j, nj) in enumerate((60, 50, 45)), i in 1:c
+                o = nj - c + i - 1
+                @test Es[j][i, 1] == yval(o + 1, 10.0j) - sizes[j]
+            end
+            @test forecast(fp, 2; levels=[80]).y_hat == rep(2, sizes)
+            # A changing column is refused at fit.
+            sz = fill(3.0, n); sz[n - 3] = 4.0
+            @test_throws "is not constant" fit(echo(:size; strat, intervals=iv),
+                                               merge(d, (size=sz,)))
+        end
+        for make in (() -> DecisionTreeRegressor(max_depth=3, rng=StableRNG(1)),
+                     () -> EvoTreeRegressor(nrounds=5))
+            f = fit(spec(make(); intervals=iv), single(70))
+            out = forecast(f, 3; levels=[80])
+            @test all(isfinite, out.y_hat) && all(out.lo_80 .< out.hi_80)
+        end
+        # SeasonalConformal needs 21 * period rows plus the holdout.
+        sc = SeasonalConformal(holdout=15, period=2)
+        f = fit(echo(:size; intervals=sc), single(80))
+        out = forecast(f, 2; levels=[80])
+        @test out.y_hat == fill(3.0, 2) && all(out.lo_80 .<= out.hi_80)
+        fp = fit(echo(:size; id=:unique_id, intervals=sc), panel((80, 70, 60)))
+        @test forecast(fp, 2; levels=[80]).y_hat == rep(2, sizes)
+        # With a transform that drops rows.
+        ft = fit(spec(TestModels.KeepTrain(); transform=TransformChain(LastScale(3),
+                                                                       Difference(1)),
+                      intervals=iv), single(60))
+        @test only(ft.series).past[:size] == fill(3.0, length(only(ft.series).z_history))
+    end
+
+    @testset "a transform does not touch the covariate" begin
+        d = single(40)
+        for tr in (Difference(1), Difference(3), LastScale(3), Deseasonalize(4),
+                   TransformChain(LastScale(3), Difference(1)))
+            dz = M.dropped_rows(tr)
+            f = fit(spec(TestModels.KeepTrain(); transform=tr), d)
+            X = f.models[1].fitresult.X
+            @test X.size == fill(3.0, 40 - dz - 1)
+            @test only(f.series).past[:size] == fill(3.0, 40 - dz)
+        end
+    end
+
+    @testset "two models: the constant reaches the model" begin
+        n, m = 120, 6
+        sz = [2.0, 4.0, 6.0, 8.0, 10.0, 12.0]
+        ids, ds, ys, ss = String[], Date[], Float64[], Float64[]
+        for j in 1:m
+            r = StableRNG(50j)
+            for i in 1:n
+                push!(ids, string(j)); push!(ds, day(i)); push!(ss, sz[j])
+                push!(ys, 10 * sz[j] + 0.05 * randn(r))
+            end
+        end
+        train = (unique_id=ids, ds=ds, y=ys, size=ss)
+        truth = reduce(vcat, [fill(10 * sz[j], 3) for j in 1:m])
+        learners = (() -> DecisionTreeRegressor(max_depth=6, rng=StableRNG(1)),
+                    () -> EvoTreeRegressor(nrounds=60, eta=0.3))
+        for make in learners, strat in (Recursive(), Direct(3))
+            kw = (; strat, id=:unique_id)
+            with = fit(spec(make(); feats=[StaticCovariate(:size)], kw...), train)
+            blind = fit(spec(make(); feats=[Calendar(:dayofweek)], kw...), train)
+            e1 = sum(abs, forecast(with, 3).y_hat .- truth)
+            e0 = sum(abs, forecast(blind, 3).y_hat .- truth)
+            @test e1 < 0.5 * e0
+        end
+    end
+
+    @testset "the docstring says what it does not check" begin
+        doc = replace(string(@doc(StaticCovariate)), r"\s+" => " ")
+        @test occursin("StaticCovariate(cols...)", doc) && occursin("# Example", doc)
+        @test occursin("whole series", doc) && occursin("backtest", doc)
+        @test occursin("Lim", doc) && occursin("ExogenousLag", doc)
     end
 end
 

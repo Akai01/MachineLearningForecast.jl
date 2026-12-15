@@ -417,7 +417,7 @@ what it costs.
   alike once the transform has taken out their level and scale, which is what `MeanScale()`
   is for.
 - The model is not given the series. The id is not a feature, so a per-series constant has
-  to come in as a covariate.
+  to come in as a covariate ([`StaticCovariate`](@ref)).
 - The loss is a sum over the pairs, so a series with ``N_i`` pairs counts ``N_i`` times
   as much as a series with one. Long series dominate, and the weights below can undo this.
 

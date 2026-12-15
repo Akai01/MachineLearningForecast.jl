@@ -81,6 +81,7 @@ none, and training starts at the first row where every feature of the set is def
 | `Fourier(m, P)` | `fourier_m_sin_k`, `fourier_m_cos_k` | sines and cosines of ``n`` | 0 |
 | `Exogenous(cols...)` | the column names | ``x_t`` | 0 |
 | `ExogenousLag(col, k)` | `col_lag_k` | ``x_{t-k}`` | ``k`` |
+| `StaticCovariate(cols...)` | the column names | ``c``, the series' constant | 1 |
 
 **Check it.** The names and the history needs of the table, as the package reports them.
 In a column name a decimal point is written `_`, so `7.0` becomes `7_0`. The second part
@@ -90,9 +91,10 @@ value fewer, which the package would never ask for and which fails.
 ```@example feat
 features = (Lag(3), Diff(2; lag = 3), RollingMean(4; lag = 2),
             RollingQuantile(4, 0.9; lag = 2), EWM(0.3), Fourier(7, 1),
-            Exogenous(:promo), ExogenousLag(:price, 5))
+            Exogenous(:promo), ExogenousLag(:price, 5), StaticCovariate(:size))
 expected = [:y_lag_3, :y_diff_2_lag_3, :y_rollmean_4_lag_2, :y_rollquantile_4_0_9_lag_2,
-            :y_ewm_0_3_lag_1, :fourier_7_0_sin_1, :fourier_7_0_cos_1, :promo, :price_lag_5]
+            :y_ewm_0_3_lag_1, :fourier_7_0_sin_1, :fourier_7_0_cos_1, :promo, :price_lag_5,
+            :size]
 @assert reduce(vcat, outputnames.(features)) == expected
 
 @assert minhistory(Lag(3)) == 3
@@ -101,6 +103,7 @@ expected = [:y_lag_3, :y_diff_2_lag_3, :y_rollmean_4_lag_2, :y_rollquantile_4_0_
 @assert minhistory(RollingQuantile(4, 0.9; lag = 2)) == 4 + 2 - 1
 @assert minhistory(EWM(0.3; lag = 2)) == 2
 @assert minhistory(ExogenousLag(:price, 5)) == 5
+@assert minhistory(StaticCovariate(:size)) == 1
 @assert all(minhistory(f) == 0 for f in (Calendar(:month), Fourier(7, 2), Exogenous(:promo)))
 
 has_value(f, t) = try at_row(f, t); true catch e; e isa BoundsError ? false : rethrow() end
@@ -493,4 +496,30 @@ catch e
 end
 @assert occursin("limits Recursive forecasts to 2 steps", text)
 println(text)
+```
+
+`StaticCovariate(cols...)` is for a column that is constant within each series, such as a
+store size or a region code (Lim et al. 2021 call these static inputs, against the
+known-future and observed-only inputs above). Its value at every row is the constant ``c``
+of the series, read from the history strictly before the row, so it needs a history of one
+row. It needs no `future`. `fit`, `with_history` and the calibration of
+`SplitConformal` refuse a column that is not constant within a series, and `backtest` checks
+the rows each fold trains on. The package sees the column, not how the constant was
+computed: a constant computed from the whole series, such as its mean, already contains
+the future of every fold.
+
+**Check it.** The value is the same at every row, in training and at the origin.
+
+```@example feat
+size_column = fill(4.5, 10)
+for t in 2:10
+    past = (size = size_column[1:t-1],)
+    row_ctx = FeatureContext(z[1:t-1], date_at(t), t - 1, nothing, past)
+    featurevalues!(out, StaticCovariate(:size), row_ctx)
+    @assert out[1] == 4.5
+end
+origin_ctx = FeatureContext(z[1:9], date_at(10), 9, nothing, (size = size_column,))
+featurevalues!(out, StaticCovariate(:size), origin_ctx)
+@assert out[1] == 4.5
+out[1]
 ```

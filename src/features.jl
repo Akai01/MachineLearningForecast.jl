@@ -256,16 +256,22 @@ function _past_column(data::NamedTuple, c::Symbol, f, t)
         "feature $f reads the history of column :$c, which is not present in the " *
         "data. Available columns: $(join(keys(data), ", ")). Add column :$c to the " *
         "data (with_history needs it too), or remove the feature."))
-    return _past_values(data[c], c, f, t)
+    vals = _past_values(data[c], c, f, t)
+    _check_past(f, vals, c, t)
+    return vals
 end
+
+"A hook for a feature that checks the whole column it reads."
+_check_past(::AbstractFeature, vals, c::Symbol, t) = nothing
 
 # A function barrier: data[c] is only known at run time.
 function _past_values(raw, c::Symbol, f, t)
     vals = Vector{Float64}(undef, length(raw))
     for i in eachindex(raw)
         ismissing(raw[i]) && throw(ArgumentError(
-            "column :$c, read by $f, has a missing value at time $(t[i]). A lagged " *
-            "covariate column must be complete: impute it first (NaN is allowed)."))
+            "column :$c, read by $f, has a missing value at time $(t[i]). A " *
+            "covariate column read from its history must be complete: impute it " *
+            "first (NaN is allowed)."))
         vals[i] = _to_float(raw[i], c, t[i], "the training data")
     end
     return vals
@@ -1003,6 +1009,99 @@ anchor(::ExogenousLag) = AtOrigin()
 function featurevalues!(out::AbstractVector{Float64}, f::ExogenousLag,
                         ctx::FeatureContext)
     out[1] = ctx.past[f.col][length(ctx.y) + 1 - f.k]
+    return nothing
+end
+
+"""
+    StaticCovariate(cols...)
+
+A column that is constant within each series (a store's size, a region code encoded as a
+number) as a feature, one output column per input column, named as the input. The value at
+every row is the constant of the series. In training it is read from the covariate
+history strictly before the row, so one row of history is lost, as with `Lag(1)`
+(`minhistory` is 1); when forecasting it is read from the stored history through the
+origin, the same value since the column is constant. Unlike
+[`Exogenous`](@ref) it needs no `future`: `forecast` reads the constant from the data of
+`fit` or [`with_history`](@ref), and a series that `with_history` sees for the first time
+brings its own. [`with_history`](@ref) accepts a changed constant for a known series, but
+the model learned from the old value and may never have seen the new one: refit if a
+static value changes. The column must be complete (`missing` and `±Inf` are errors, a
+constant `NaN` is passed to the model) and numeric: encode a category as a number first,
+as for `Exogenous`. In the taxonomy of Lim et al. (2021) these are the static inputs,
+against the known-future ([`Exogenous`](@ref)) and the observed-only
+([`ExogenousLag`](@ref)) ones.
+
+`fit`, `with_history` and the calibration of [`SplitConformal`](@ref) and
+[`SeasonalConformal`](@ref) refuse a column that is not constant within a series with an
+`ArgumentError` that names the series and two values that differ (a `NaN` against a
+number is a change, `0.0` and `-0.0` are equal). [`backtest`](@ref) checks the rows each
+fold trains on, so a fold is accepted when its training rows are constant, whatever the
+column holds after its origin.
+A transform that drops rows leaves them out of the check, as the model never sees them.
+It sets no horizon limit under [`Recursive`](@ref) and is the same under [`Direct`](@ref).
+
+The feature cannot leak: its value is read from the earlier rows of a column that cannot
+change. What the package cannot see is how you computed the constant. A constant computed
+from the whole series (its mean, its total, a target encoding) already contains the future
+of every `backtest` fold, and the backtest then scores a forecast that could not have been
+made. Use metadata known at the forecast origin (a category, a size, a region, an encoded
+id). Compare with and without the feature in [`backtest`](@ref): no accuracy gain is
+promised.
+
+For this feature the last element `p[end]` of the covariate history is right, because the
+history is constant; it is not the pattern for a varying column (see
+[`pastcolumns`](@ref)).
+
+# Example
+```julia
+using Dates
+# `size` holds one value per series in `data`; forecast needs no future table.
+fc = Forecaster(model;
+                features=FeatureSet(Lag(1), StaticCovariate(:size)),
+                freq=Day(1), id=:store)
+fitted = fit(fc, data)
+forecast(fitted, 7)
+# Several columns: StaticCovariate(:size, :region)
+```
+"""
+struct StaticCovariate <: AbstractFeature
+    cols::Vector{Symbol}
+    function StaticCovariate(cols::Vector{Symbol})
+        isempty(cols) && throw(ArgumentError(
+            "StaticCovariate needs at least one column, e.g. StaticCovariate(:size)."))
+        new(copy(cols))
+    end
+end
+StaticCovariate(cols::Symbol...) = StaticCovariate(collect(Symbol, cols))
+
+outputnames(f::StaticCovariate) = f.cols
+minhistory(::StaticCovariate) = 1
+pastcolumns(f::StaticCovariate) = f.cols
+anchor(::StaticCovariate) = AtOrigin()
+
+Base.show(io::IO, f::StaticCovariate) =
+    print(io, "StaticCovariate(", join(repr.(f.cols), ", "), ")")
+
+function featurevalues!(out::AbstractVector{Float64}, f::StaticCovariate,
+                        ctx::FeatureContext)
+    for (j, c) in enumerate(f.cols)
+        out[j] = ctx.past[c][end]
+    end
+    return nothing
+end
+
+function _check_past(f::StaticCovariate, vals, c::Symbol, t)
+    isempty(vals) && return nothing
+    v0 = vals[1]
+    for i in 2:length(vals)
+        v = vals[i]
+        (v == v0 || (isnan(v) && isnan(v0))) && continue
+        throw(ArgumentError(
+            "column :$c, read by $f, is not constant: it is $v0 at time $(t[1]) and " *
+            "$v at time $(t[i]). A static covariate has one value per series. Use " *
+            "Exogenous for a covariate known in the future, or ExogenousLag for one " *
+            "observed up to the origin."))
+    end
     return nothing
 end
 

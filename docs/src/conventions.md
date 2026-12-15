@@ -44,7 +44,11 @@ calibrates, so it never sees the rows that measure its errors; the same test run
 
 [`ExogenousLag`](@ref) reads a covariate only strictly before the row's target, and the
 rewrite test covers it: a change to the covariate from a row onward leaves that row and
-the earlier rows alone.
+the earlier rows alone. [`StaticCovariate`](@ref) reads the constant of a series from the
+rows before the row, and the constant cannot change within a series, so the feature
+itself cannot leak. How you computed the constant is yours to keep: a constant from the
+whole series, such as its mean or a target encoding, contains the future of every
+`backtest` fold.
 
 Two cases are yours to keep. A [`CustomFeature`](@ref) function must read only
 the history it is given. A function that reads a captured series or

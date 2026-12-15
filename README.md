@@ -129,6 +129,7 @@ refused. `?with_history` has the rules. `future_exog_after_july` is a table like
 | `Fourier(period, P)` | time | `P` `sin`/`cos` harmonics of a season of `period` steps on a step index continuing seamlessly into the future; on a panel, the same date has the same values in every series |
 | `Exogenous(cols...)` | exogenous | future-known covariates, supplied via `future` at forecast time |
 | `ExogenousLag(col, k)` | exogenous | a covariate observed only up to the origin, `k` steps back like `Lag`; no `future` needed, backtests are ex-ante; under `Recursive` the horizon may not exceed the smallest `k` (use `Direct`), e.g. `ExogenousLag.(:price, 1:7)` |
+| `StaticCovariate(cols...)` | exogenous | a column constant per series (store size, region code), read from the series' own rows; no `future` needed; a column that changes within a series is refused at `fit`, e.g. `StaticCovariate(:size)` |
 | `CustomFeature(name, f, minhistory)` | target | `f(history)`: any function of the target history strictly before the current row |
 
 **No-leakage guarantee**: every target-history feature uses only information
@@ -141,6 +142,8 @@ With `Exogenous`, shift the column by at least the horizon: it is then known at 
 origin, and the backtest is ex-ante too. The
 [covariate recipes](docs/src/howto/covariates.md) show the calls, and
 [ex-ante and ex-post](docs/src/methods/evaluation.md#ex-ante-and-ex-post) the rule.
+A `StaticCovariate` constant must be known at the origin: one computed from the whole
+series (its mean, a target encoding) carries the future into every `backtest` fold.
 
 ## Target transforms
 
@@ -501,7 +504,7 @@ Reindex your data or resample before fitting.
        horizon=28, initial=730)
   ```
 
-  The other 64 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
+  The other 65 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
   are plain functions of two vectors, whereas MLJ's are measure objects; they
   are not interchangeable, which is exactly why the choice must be explicit.
 - **Multiple dispatch over configuration flags**: strategies, features, and
@@ -522,8 +525,7 @@ MIT. See [LICENSE](LICENSE).
 ## Roadmap
 
 - **Box-Cox** and other power transforms as built-in `TargetTransform`s.
-- **Static features**: per-series constants given once, not repeated in
-  `future`, and per-series encodings (a series-id feature).
+- **Per-series encodings** (a series-id feature).
 - **More history features**: expanding mean and seasonal rolling statistics.
 - **Model reuse**: access the feature matrix, fit several models in one call,
   and tested save/load.

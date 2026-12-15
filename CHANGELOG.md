@@ -8,6 +8,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `StaticCovariate(cols...)` (exported): a column that is constant within each series (a
+  store size, an encoded region) as a feature, with no `future` table: `forecast` reads the
+  constant of the series' own rows, and a series first seen in `with_history` brings its
+  own. It reads the history through `pastcolumns`, is `AtOrigin`, needs one history row
+  (as `Lag(1)` does) and sets no `Recursive` horizon limit. `fit`, `with_history` and the
+  calibration of `SplitConformal` and `SeasonalConformal` refuse a column that changes
+  within a series, with an `ArgumentError` naming the series and two differing values
+  (`NaN` against a number counts as a change, a constant `NaN` passes); `backtest` checks
+  the rows each fold trains on, so a fold whose training rows are constant is accepted
+  whatever follows its origin. `missing`, infinite and non-numeric values are errors as
+  for `ExogenousLag`; encode categories as numbers first. It replaces the recipe that
+  passed such a column through `Exogenous` and repeated it in `future`; the docs warn that
+  a constant computed from the whole series (a mean, a target encoding) leaks the future
+  into every backtest fold.
 - `MonthEnd(k)` (exported): a frequency for month-end data, `freq=MonthEnd(1)`. A step of
   `k` calendar months that lands on the last day of the month, so Feb 28, Mar 31, Apr 30
   stay on the grid from any month-end start; `Month(1)` follows month ends only from a

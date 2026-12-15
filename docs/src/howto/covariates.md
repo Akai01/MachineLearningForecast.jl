@@ -61,7 +61,7 @@ The feature follows from the kind.
 |---|---|---|
 | known in the future (calendar effects, planned promotions, prices you set) | [`Exogenous`](@ref) | its values for every step |
 | observed only up to the origin (a competitor's price, the weather, a parent total) | [`ExogenousLag`](@ref)`(col, k)` | nothing |
-| constant per series (store size, a region code) | [`Exogenous`](@ref) | the constant, repeated for every series and step |
+| constant per series (store size, a region code) | [`StaticCovariate`](@ref)`(col)` | nothing |
 
 ## Forecast with a covariate you know only up to now
 
@@ -142,35 +142,50 @@ To lag the target itself use [`Lag`](@ref). Compare `Direct` and `Recursive` wit
 
 ## Add a constant per series
 
-A value that is constant per series (a store's size, a region code) needs no feature of
-its own. Pass it through [`Exogenous`](@ref): the column holds the constant in every
-row of the table you fit, and `future` repeats it for every step. A category must be encoded as a
-number first, as for any `Exogenous` column.
+A value that is constant per series (a store's size, a region code) is read by
+[`StaticCovariate`](@ref)`(:size)`. The column holds the constant in every row of the
+table you fit, `forecast` needs no `future`, and a series that `with_history` brings in
+for the first time carries its own constant. A category must be encoded as a number
+first, as for any covariate column. A column that changes within a series is refused when
+you fit, with the series and two of its values in the message, so a covariate that varies
+belongs in [`Exogenous`](@ref) or [`ExogenousLag`](@ref).
 
 ```@example howp
-fc = Forecaster(model; features = FeatureSet(Lag(1), Exogenous(:size)),
+fc = Forecaster(model; features = FeatureSet(Lag(1), StaticCovariate(:size)),
                 freq = Day(1), id = :id)
 fitted = fit(fc, panel)
 
 h = 7
 ids = unique(panel.id)
 sizes = [panel.size[findfirst(==(id), panel.id)] for id in ids]
-# The series end on the same date.
-last_ds = maximum(panel.ds)
-future = (id = repeat(ids, inner = h),
-          ds = repeat(last_ds .+ Day.(1:h), length(ids)),
-          size = repeat(sizes, inner = h))
-fp = forecast(fitted, h; future)
-@assert all(maximum(panel.ds[panel.id .== id]) == last_ds for id in ids) # hide
+fp = forecast(fitted, h)
 @assert all(allequal(panel.size[panel.id .== id]) for id in ids) # hide
 @assert keys(fp) == (:id, :ds, :y_hat) && length(fp.y_hat) == 28 # hide
 (series = ids, size = sizes, first_forecast = [round(fp.y_hat[findfirst(==(id), fp.id)]; digits = 1) for id in ids])
 ```
 
-The package cannot see how the constant was computed. A constant computed from the
-whole series (its mean, its total) uses the future in a `backtest`: every fold sees
-a number that includes the held-out rows. Metadata that is known at the origin (a
-category, a store size, a region, an encoded id) is safe.
+A column that is not constant is refused before any model is fitted.
+
+```@example howp
+changing = merge(panel, (size = [i == 5 ? 9.0 : s for (i, s) in enumerate(panel.size)],))
+text = try
+    fit(fc, changing)
+    ""
+catch e
+    e isa ArgumentError ? e.msg : rethrow()
+end
+@assert occursin("is not constant", text) && startswith(text, "series id=\"s1\"") # hide
+println(text)
+```
+
+`backtest` checks the rows each fold trains on, so a column that is constant up to a
+fold's origin and changes after it is accepted by that fold, and refused by the first fold
+whose training rows contain the change. The package cannot see how the constant was
+computed. A constant computed from the whole series (its mean, its total, a target
+encoding) uses the future in a `backtest`: every fold sees a number that includes the
+held-out rows. Metadata that is known at the origin (a category, a store size, a region, an
+encoded id) is safe. A value that changes at a known date, such as a store that grows
+next month, is a known-future covariate: use `Exogenous(:size)` and give it in `future`.
 
 ## Use a parent total as a covariate
 
