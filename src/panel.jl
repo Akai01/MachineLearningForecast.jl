@@ -251,10 +251,18 @@ function _panel_cuts(s::FromEnd, fc, groups, t_all, horizon)
             for w in 1:s.windows]
 end
 
-_rows_before(cut, ids, t) =
-    [i for i in eachindex(t) if haskey(cut, ids[i]) && t[i] ≤ cut[ids[i]]]
-_rows_after(cut, ids, t) =
-    [i for i in eachindex(t) if haskey(cut, ids[i]) && t[i] > cut[ids[i]]]
+# A mask keeps table row order, which the fit depends on.
+function _cut_rows(cut, groups, n, time::Symbol, after::Bool)
+    mask = falses(n)
+    for (key, sub, rows) in groups
+        haskey(cut, key) || continue
+        k = searchsortedlast(sub[time], cut[key])
+        for j in (after ? (k + 1:length(rows)) : (1:k))
+            mask[rows[j]] = true
+        end
+    end
+    return findall(mask)
+end
 
 function _fold_origin(cut)
     origins = unique(values(cut))
@@ -295,7 +303,7 @@ function _backtest_panel(fc::Forecaster, tbl::NamedTuple, horizon, scheme, metri
     need_S = _wants_samples(lv, metrics)
 
     for (k, cut) in enumerate(cuts)
-        train_rows = _rows_before(cut, ids, t_all)
+        train_rows = _cut_rows(cut, groups, length(t_all), fc.time, false)
         origin = _fold_origin(cut)
         train_rows = _fold_train_rows(fc.intervals, fc, groups, cut, train_rows, k, origin)
         sub = row_subset(tbl, train_rows)
@@ -307,7 +315,7 @@ function _backtest_panel(fc::Forecaster, tbl::NamedTuple, horizon, scheme, metri
             fill(Int(horizon), nseries(fitted)), nothing
         else
             nd = row_subset(tbl[Tuple([fc.id; fc.time; exogcols])],
-                            _rows_after(cut, ids, t_all))
+                            _cut_rows(cut, groups, length(t_all), fc.time, true))
             # Steps past a series' data have no exogenous row or actual.
             hs = map(fitted.series) do st
                 g = future_grid(st.t_start, fc.freq, st.n_train, horizon)

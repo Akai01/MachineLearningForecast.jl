@@ -2468,12 +2468,15 @@ end
         # Nothing to drop: the very same vector comes back.
         @test C._fold_train_rows(iv, fc, groups, cut, all_rows, 1, day(50)) === all_rows
         short = Dict("a" => day(50), "s" => day(21))
-        rows = C._rows_before(short, tbl.unique_id, tbl.ds)
+        scan = [i for i in eachindex(tbl.ds)
+                if haskey(short, tbl.unique_id[i]) && tbl.ds[i] ≤ short[tbl.unique_id[i]]]
+        rows = C._cut_rows(short, groups, length(tbl.ds), :ds, false)
+        @test rows == scan
         kept = @test_logs (:warn, r"leaving out 1 series") C._fold_train_rows(
             iv, fc, groups, short, rows, 2, missing)
         @test kept isa Vector{Int}
         @test kept == [i for i in rows if tbl.unique_id[i] == "a"]
-        @test rows == C._rows_before(short, tbl.unique_id, tbl.ds)
+        @test rows == scan
         @test_logs (:warn, r"^backtest fold 2 \(origin 2020-02-19\): leaving out") (
             C._fold_train_rows(iv, fc, groups, short, rows, 2, day(50)))
         sfc = mk(MeanModel(); c=20)

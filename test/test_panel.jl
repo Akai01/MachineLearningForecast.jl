@@ -1881,4 +1881,102 @@
                 fc, trends(50); horizon=5, initial=40, metrics=(Mase,))
         end
     end
+
+    @testset "fold rows are chosen per series and keep table order" begin
+        C = MachineLearningForecast
+        before(cut, ids, t) =
+            [i for i in eachindex(t) if haskey(cut, ids[i]) && t[i] ≤ cut[ids[i]]]
+        after(cut, ids, t) =
+            [i for i in eachindex(t) if haskey(cut, ids[i]) && t[i] > cut[ids[i]]]
+        # the last two series have one and two rows
+        starts = (Date(2022, 1, 1), Date(2022, 1, 1), Date(2022, 1, 3), Date(2022, 1, 9),
+                  Date(2022, 1, 5), Date(2022, 1, 6))
+        lens = (40, 25, 33, 7, 1, 2)
+        function ragged(idf; lens=lens, starts=starts, seed=7)
+            ids = []; ds = Date[]
+            for (k, (n, t0)) in enumerate(zip(lens, starts))
+                append!(ids, fill(idf(k), n)); append!(ds, t0:Day(1):t0 + Day(n - 1))
+            end
+            p = shuffle(StableRNG(seed), collect(eachindex(ds)))
+            return (unique_id=identity.(ids[p]), ds=ds[p], y=Float64.(p))
+        end
+
+        @testset "same rows as a scan of the table, $(eltype(tbl.unique_id))" for tbl in (
+                ragged(k -> k), ragged(k -> "s$k"), ragged(k -> Symbol("s$k")))
+            fc = mk(TestModels.MeanModel(), FeatureSet(Lag(1)))
+            groups = C.panel_groups(fc, tbl)
+            keys_ = [key for (key, _, _) in groups]
+            rng = StableRNG(11)
+            n = length(tbl.ds)
+            for _ in 1:200
+                # about a third of the series have no cut at all
+                cut = Dict(key => Date(2021, 12, 28) + Day(rand(rng, 0:60))
+                           for key in keys_ if rand(rng) < 2 / 3)
+                b = C._cut_rows(cut, groups, n, :ds, false)
+                a = C._cut_rows(cut, groups, n, :ds, true)
+                @test b == before(cut, tbl.unique_id, tbl.ds)
+                @test a == after(cut, tbl.unique_id, tbl.ds)
+                @test issorted(b) && issorted(a) && isempty(b ∩ a)
+            end
+            @test isempty(C._cut_rows(Dict{eltype(keys_),Date}(), groups, n, :ds, false))
+            early = Dict(key => Date(2020, 1, 1) for key in keys_)
+            @test isempty(C._cut_rows(early, groups, n, :ds, false))
+            @test C._cut_rows(early, groups, n, :ds, true) == 1:n
+            late = Dict(key => Date(2030, 1, 1) for key in keys_)
+            @test C._cut_rows(late, groups, n, :ds, false) == 1:n
+        end
+
+        # One common end (:start) or ragged ends (:end).
+        d1, d3, d8 = Date(2022, 1, 1), Date(2022, 1, 3), Date(2022, 1, 8)
+        panels = Dict(:start => ((40, 33, 38), (d1, d8, d3)),
+                      :end => ((40, 25, 33), (d1, d1, d3)))
+        @testset "backtest equals fitting on the scanned rows" for scheme in (
+                :start, :end), strat in (Recursive(), Direct(3)), exog in (false, true)
+            rng = StableRNG(5)
+            tbl = ragged(k -> "s$k"; lens=panels[scheme][1], starts=panels[scheme][2])
+            n = length(tbl.y)
+            tbl = merge(tbl, (y=sin.(1:n) .+ 2 .* tbl.y ./ 10, x=randn(rng, n)))
+            h, st, W, init = 3, 3, 3, 20
+            feats = exog ? FeatureSet(Lag(1), Exogenous(:x)) :
+                    FeatureSet(Lag(1), RollingMean(3))
+            kw = scheme == :start ? (initial=init, step=st) : (windows=W, step=st)
+            grid = sort!(unique(tbl.ds))
+            ids = unique(tbl.unique_id)
+            # FromEnd counts back from each series' own last timestamp
+            cutof(id, k) = if scheme == :start
+                grid[init + (k - 1) * st]
+            else
+                t = sort(tbl.ds[tbl.unique_id .== id])
+                t[length(t) - h - (W - k) * st]
+            end
+            for m in (EvoTreeRegressor(nrounds=5),
+                      DecisionTreeRegressor(max_depth=3, rng=StableRNG(1)))
+                fc = mk(m, feats; strat)
+                bt = backtest(fc, tbl; horizon=h, kw...).forecasts
+                @test !isempty(bt.fold)
+                for k in unique(bt.fold)
+                    cut = Dict(id => cutof(id, k) for id in ids)
+                    rows = before(cut, tbl.unique_id, tbl.ds)
+                    sub = map(c -> c[rows], tbl)
+                    ref = if exog
+                        # the h rows after each cut
+                        fut = [i for i in eachindex(tbl.ds)
+                               if cut[tbl.unique_id[i]] < tbl.ds[i] ≤
+                                  cut[tbl.unique_id[i]] + Day(h)]
+                        forecast(fit(fc, sub), h;
+                                 future=map(c -> c[fut], (unique_id=tbl.unique_id,
+                                                          ds=tbl.ds, x=tbl.x)))
+                    else
+                        forecast(fit(fc, sub), h)
+                    end
+                    want = Dict(zip(zip(ref.unique_id, ref.ds), ref.y_hat))
+                    sel = findall(==(k), bt.fold)
+                    @test !isempty(sel)
+                    got = [(bt.unique_id[i], bt.ds[i]) for i in sel]
+                    @test all(haskey(want, g) for g in got)
+                    @test bt.y_hat[sel] == [want[g] for g in got]
+                end
+            end
+        end
+    end
 end

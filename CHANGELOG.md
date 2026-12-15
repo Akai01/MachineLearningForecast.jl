@@ -348,6 +348,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Panel `backtest` selects each fold's training and held-out rows per series (a binary
+  search in each series' sorted times) instead of comparing every row's id and time with
+  the cut. Row selection is several times faster, more so with `String` ids. The fit
+  dominates a fold, so a whole `backtest` is a few percent faster with a trivial model
+  and about 1% faster with a real learner. The rows, their order and the forecasts are
+  unchanged.
 - The `freq` error of `Forecaster` for a value that is not a period now reads "freq must
   be a Dates.Period such as Day(1) or Month(1), or MonthEnd(1), got ..." and suggests
   `freq=MonthEnd(1)`; `Forecaster.freq` is typed `Union{Dates.Period,MonthEnd}`.
