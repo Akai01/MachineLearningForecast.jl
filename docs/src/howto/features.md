@@ -1,8 +1,8 @@
 # Add your own features and transforms
 
-Three recipes for what the built-in features and transforms do not cover: a feature of the
-date, a feature of the target's history, and a transform of the target. Each runs when the
-documentation is built, on small synthetic series.
+Four recipes for what the built-in features and transforms do not cover: a feature of the
+date, a feature of the target's history, a feature of a covariate's history, and a transform
+of the target. Each runs when the documentation is built, on small synthetic series.
 
 ```@example howf
 using MachineLearningForecast, Dates
@@ -116,6 +116,70 @@ r = backtest(fc, intermittent; horizon = 7, windows = 2, metrics = (mae,))
  backtest_mae = round.(summarize(r).mean; digits = 2))
 ```
 
+## Add a feature of a covariate's history
+
+A covariate that is observed only up to the forecast origin (a price, the weather) is read
+through `ctx.past`. The feature declares the column with `pastcolumns`, is
+[`AtOrigin`](@ref MachineLearningForecast.AtOrigin) (it describes the feature row, like a
+lag), and indexes the history from the row's own position: `p[n + 1 - k]` with
+`n = length(ctx.y)` is the value `k` rows back, exactly what [`Lag`](@ref) and
+[`ExogenousLag`](@ref) read. This one is the last change of the price, `x[n] - x[n-1]`.
+`AbstractFeature` is not exported, so the type qualifies it.
+
+```@example howf
+import MachineLearningForecast: pastcolumns, anchor, minhistory
+import MachineLearningForecast: ColumnAccumulator, TrainingSeries, materialize!
+
+struct PriceChange <: MachineLearningForecast.AbstractFeature end
+outputnames(::PriceChange) = [:price_change]
+minhistory(::PriceChange) = 2
+pastcolumns(::PriceChange) = [:price]
+anchor(::PriceChange) = MachineLearningForecast.AtOrigin()
+function featurevalues!(out, ::PriceChange, ctx)
+    p = ctx.past[:price]
+    n = length(ctx.y)
+    n <= length(p) || throw(ArgumentError("PriceChange needs Direct: Recursive " *
+                                          "has no price beyond the first step"))
+    out[1] = p[n + 1 - 1] - p[n + 1 - 2]
+    return nothing
+end
+
+price = [50 + 5 * sin(2π * i / 30) + cos(i^2) for i in 1:365]
+priced = (ds = ds, y = y, price = price)
+fc = Forecaster(model; features = FeatureSet(Lag(1), PriceChange()),
+                strategy = Direct(3), freq = Day(1))
+fitted = fit(fc, priced)
+week = forecast(fitted, 3)
+
+# Training row i reads x[i-1] - x[i-2]; the origin is served the same rule.
+out = ColumnAccumulator()
+materialize!(out, PriceChange(), TrainingSeries(y, ds, priced, 0))
+trained = last(only(out))
+served = zeros(1)
+featurevalues!(served, PriceChange(),
+               MachineLearningForecast.FeatureContext(y, ds[end], 365, nothing,
+                                                      (price = priced.price,)))
+step2 = MachineLearningForecast.FeatureContext(vcat(y, 0.0), ds[end] + Day(1), 365, # hide
+                                               nothing, (price = priced.price,)) # hide
+@assert try featurevalues!(zeros(1), PriceChange(), step2); false catch e; e isa ArgumentError end # hide
+@assert trained[300] == price[299] - price[298] # hide
+@assert served[1] == price[365] - price[364] # hide
+@assert length(week.y_hat) == 3 # hide
+(columns = fitted.feature_names, in_training_row_300 = trained[300],
+ served_at_origin = served[1])
+```
+
+Never read the last element, `p[end]`. In training it is the covariate just before the
+row, but under [`Recursive`](@ref) the stored history does not grow with the predictions,
+so at every step after the first `p[end]` is still the covariate at the origin, while
+training read the one just before that step's row. `p[n + 1 - k]` has no such skew; under
+`Recursive` it runs past the stored history after `k` steps and throws a `BoundsError`
+with no feature name, also in `backtest` and in `fit` with [`SplitConformal`](@ref). The
+`n <= length(p)` check above turns it into an `ArgumentError` that names the limit; or use
+the feature with [`Direct`](@ref), as here. The column must be in the data of [`fit`](@ref) and
+[`with_history`](@ref), with no `missing` or `±Inf`. See
+[`pastcolumns`](@ref MachineLearningForecast.pastcolumns).
+
 ## Transform the target with your own rule
 
 A [`TargetTransform`](@ref) maps the training target `y` to the series `z` that the model
@@ -124,7 +188,7 @@ and `dropped_rows` when `z` is shorter than `y`. The three are public but not ex
 import them. This one models the log growth rate of one plus the value,
 `z_t = log(1 + y_t) - log(1 + y_{t-1})`, which unlike a plain log is defined for counts
 that include zeros. The block fits it on the first 150 values of `counts`, the intermittent
-series of the last recipe.
+series of the second recipe.
 
 ```@example howf
 import MachineLearningForecast: fit_transform, untransform, dropped_rows

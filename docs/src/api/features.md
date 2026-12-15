@@ -7,6 +7,7 @@ FeatureSet
 MachineLearningForecast.outputnames
 MachineLearningForecast.minhistory
 MachineLearningForecast.inputcolumns
+MachineLearningForecast.pastcolumns
 MachineLearningForecast.FeatureContext
 MachineLearningForecast.featurevalues!
 MachineLearningForecast.materialize!

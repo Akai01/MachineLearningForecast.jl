@@ -189,7 +189,8 @@ reads them from error paths), and neither method has a coverage guarantee.
 The recipes run when the documentation is built, and live on their own pages:
 
 - [Add your own features and transforms](howto/features.md): a holiday feature, the
-  median, a weighted mean and zero counts of the history, and a target transform of your own.
+  median, a weighted mean and zero counts of the history, a feature of a covariate's history,
+  and a target transform of your own.
 - [Work with covariates](howto/covariates.md): which feature a covariate needs, a
   covariate known only up to now, a constant per series, a parent total, and a covariate
   shifted by at least the horizon.

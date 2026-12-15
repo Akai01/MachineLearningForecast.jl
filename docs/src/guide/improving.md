@@ -218,7 +218,8 @@ data it was fitted on, so refit it with `fit`.
 - [Using different models](../models.md) fits six learners to the same panel of monthly series.
 - [Tuning the models](../tuning.md) tunes the hyperparameters of each learner on a validation window.
 - [Add your own features and transforms](../howto/features.md) gives recipes for a holiday
-  feature, the median and zero counts of the history, and a target transform of your own.
+  feature, the median and zero counts of the history, a feature of a covariate's history, and
+  a target transform of your own.
 - [Work with covariates](../howto/covariates.md) shows which feature each kind of covariate
   needs, with a panel and a parent total.
 - [Evaluate a forecaster](../howto/evaluation.md) gives recipes for a naive baseline, scores

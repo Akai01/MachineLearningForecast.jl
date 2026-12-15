@@ -25,6 +25,19 @@ struct FeatureSet
                 "$(join(repr.(dups), ", ")). Remove the duplicated feature(s) or rename " *
                 "exogenous/custom columns."))
         end
+        for f in features
+            isempty(_pastcolumns(f)) && continue
+            anchor(f) isa AtTarget && throw(ArgumentError(
+                "feature $f reads covariate histories (pastcolumns = " *
+                "$(repr(pastcolumns(f)))) but its anchor is AtTarget. An AtTarget " *
+                "feature is served the history fixed at the forecast origin while " *
+                "training gives it the history before the target row, so its " *
+                "training and forecast values differ (a train/serve mismatch). " *
+                "Define MachineLearningForecast.anchor(f::$(nameof(typeof(f)))) = " *
+                "MachineLearningForecast.AtOrigin() and read the history as " *
+                "p[length(ctx.y) + 1 - k]. If it also reads ctx.t, split it into a " *
+                "TimeFeature and a history feature."))
+        end
         new(copy(features))
     end
 end

@@ -8,6 +8,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `pastcolumns(f)` is now public (not exported: `import MachineLearningForecast:
+  pastcolumns`): a feature of your own can read the observed history of user columns
+  through `ctx.past`, as `ExogenousLag` does. It must return a `Vector{Symbol}` (else an
+  `ArgumentError`), the feature must be `AtOrigin`, and the value `k` rows back from the
+  row's own position is `p[length(ctx.y) + 1 - k]`, never `p[end]` (that reads `x_T` at
+  every `Recursive` step while training read `x_{i-1}`). The docstring, the feature
+  guide in `CONTRIBUTING.md` and a recipe in "Add your own features and transforms"
+  state the contract; a test pins it with a third-party feature under `Recursive` and
+  `Direct`.
 - `SeasonalConformal(; holdout, period)` (exported): `SplitConformal` for a series whose
   error scale depends on the season. The head model and the error triangle are those of
   `SplitConformal`; the errors are divided by the mean absolute seasonal difference
@@ -315,6 +324,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `FeatureSet` refuses a feature that declares `pastcolumns` with an `AtTarget` anchor, with
+  an `ArgumentError` that names the feature: under `Direct`, and under `Recursive` once the
+  history stops growing, its training value would come from the target row and its forecast
+  value from the origin. Define `anchor(f) = AtOrigin()`. A feature that declares
+  `pastcolumns` and no `anchor` now fails at `FeatureSet` (with the "has no anchor"
+  error), not only when `Direct` fits.
 - Documentation corrections after an end-to-end check of the new pages: the season length
   `m = 7` of the scaled metrics is for daily data with a weekly cycle, not for weekly data;
   the README no longer ties iterated forecasts to stationary data (Marcellino, Stock and

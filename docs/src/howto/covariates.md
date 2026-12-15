@@ -133,6 +133,10 @@ same_day = Forecaster(model; features = FeatureSet(Lag(1), Exogenous(:price)), f
  exogenous = (before = round(mean_mae(same_day, data); digits = 2), after = round(mean_mae(same_day, later); digits = 2)))
 ```
 
+A feature of the covariate's history of your own, such as a change or a rolling mean of
+the price, is a recipe in [Add your own features and transforms](features.md); see also
+[`pastcolumns`](@ref MachineLearningForecast.pastcolumns).
+
 To lag the target itself use [`Lag`](@ref). Compare `Direct` and `Recursive` with
 [`backtest`](@ref) as usual.
 

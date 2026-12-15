@@ -321,7 +321,7 @@ end
             @test name in exports
             @test getfield(MachineLearningForecast, name) isa Type
         end
-        for name in (:ask!, :tell!, :fit_transform, :untransform)
+        for name in (:ask!, :tell!, :fit_transform, :untransform, :pastcolumns)
             @test !(name in exports)
             @test isdefined(MachineLearningForecast, name)
             @test getfield(MachineLearningForecast, name) isa Function

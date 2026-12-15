@@ -25,8 +25,9 @@ Training, `forecast` and `backtest` all compute a feature through
 training columns and the forecast-time values cannot disagree. Optionally a
 feature defines [`materialize!`](@ref) (a faster way to fill its training
 columns), [`inputcolumns`](@ref) (the user columns it reads; an
-[`ExogenousFeature`](@ref) must) and [`anchor`](@ref) (which row its columns
-describe under `Direct`; a feature that subtypes `AbstractFeature` directly must).
+[`ExogenousFeature`](@ref) must), [`pastcolumns`](@ref) (the user columns whose observed
+history it reads; it must then be [`AtOrigin`](@ref)) and [`anchor`](@ref) (which row its
+columns describe under `Direct`; a feature that subtypes `AbstractFeature` directly must).
 
 `ctx.y` holds the target history strictly before the row's target: a
 `TargetFeature` never sees the current or a later target value, so rolling and
@@ -126,13 +127,13 @@ form has `past = nothing`.
   empty it may be `nothing` or a `NamedTuple` (forecasting with another exogenous
   feature): do not read it then.
 - `past`: `nothing`, or a `NamedTuple` of the observed histories of the user columns
-  that features of this package read as lagged covariates, each an
+  that features declare with [`pastcolumns`](@ref) (as `ExogenousLag` does), each an
   `AbstractVector{Float64}` that ends strictly before the row's target (in training the
   same length as `y`; when forecasting the stored history, the same for every step). An
   `AtOrigin` feature may read it as well as `y`. In training it is `nothing` unless the
   feature itself reads covariate histories; when forecasting it holds every such column
-  of the set (or is `nothing` if none). A feature of your own cannot ask for columns
-  yet: do not read it.
+  of the set (or is `nothing` if none). A feature of your own asks for columns with
+  [`pastcolumns`](@ref); without it, do not read `past`.
 
 # Example
 ```julia
@@ -228,7 +229,7 @@ function materialize!(out, f::AbstractFeature, s::TrainingSeries)
     for c in cols
         _require_input_column(s.data, c)
     end
-    pcols = unique(pastcolumns(f))
+    pcols = unique(_pastcolumns(f))
     columns = [Vector{Union{Missing,Float64}}(missing, length(s.y))
                for _ in outputnames(f)]
     source = isempty(cols) ? nothing :
@@ -790,12 +791,71 @@ inputcolumns(f::ExogenousFeature) = throw(ArgumentError(
 """
     pastcolumns(f) -> Vector{Symbol}
 
-Internal. The user columns whose history up to the row the feature `f` reads through
-`ctx.past`. `fit` and `with_history` store them per series (`SeriesState.past`), so
-unlike [`inputcolumns`](@ref) they are not asked of `future`. The default is `Symbol[]`.
-Not exported and not an extension point yet: only features of this package use it.
+The user columns whose observed history the feature `f` reads through `ctx.past`, for
+a covariate that is known only up to the forecast origin (a price, the weather). The
+default is `Symbol[]`; [`ExogenousLag`](@ref) returns its column. Anything but a
+`Vector{Symbol}` is an `ArgumentError`. `fit` and `with_history` store each column
+per series, so unlike [`inputcolumns`](@ref) it is not asked of `future`: the column
+must be in the data of `fit` and `with_history`, complete (`missing` and `±Inf` are
+errors, `NaN` passes).
+
+`ctx.past` is then a `NamedTuple` with an entry for each declared column (when
+forecasting also those of the other features of the set: index it by name), an
+`AbstractVector{Float64}` `p` whose concrete type is not part of the contract. In
+training `p` holds the column over the rows before the row, the same length as
+`ctx.y`. When forecasting it is the stored history, whose last element is the covariate
+at the origin `T`, with the same length for every step. Read the value `k` rows back from the row's own position as
+`p[length(ctx.y) + 1 - k]`, the rule of [`Lag`](@ref) and [`ExogenousLag`](@ref), and
+never as `p[end]`: that is `x_{i-1}` in training but `x_T` at every `Recursive` step.
+Under `Direct` the two agree. The stored history does not grow with the predictions,
+so under `Recursive` step `s` reaches `p[length(p) + s - k]`, which exists only while
+`s <= k`: a feature with such a limit must check `length(ctx.y) + 1 - k <=
+length(p)` and throw an `ArgumentError` that names the limit, or be used with `Direct`.
+Without the check the `BoundsError` carries no feature name or series id, and it arises
+in `forecast`, in `backtest` and in `fit` with [`SplitConformal`](@ref), whose
+calibration reaches `holdout - 8` steps.
+
+A feature that declares past columns must be [`AtOrigin`](@ref) (see
+[`anchor`](@ref)): `FeatureSet` refuses an [`AtTarget`](@ref) one, whose forecast value
+would come from the history at the origin and its training value from the target row.
+The function is public but not exported: `import MachineLearningForecast: pastcolumns`.
+
+# Example
+```julia
+using MachineLearningForecast
+import MachineLearningForecast: outputnames, minhistory, featurevalues!, pastcolumns,
+    anchor
+
+struct PriceChange <: MachineLearningForecast.AbstractFeature end
+outputnames(::PriceChange) = [:price_change]
+minhistory(::PriceChange) = 2
+pastcolumns(::PriceChange) = [:price]
+anchor(::PriceChange) = MachineLearningForecast.AtOrigin()
+function featurevalues!(out, ::PriceChange, ctx)
+    p = ctx.past[:price]
+    n = length(ctx.y)
+    n <= length(p) || throw(ArgumentError("PriceChange needs Direct: Recursive " *
+                                          "has no price beyond the first step"))
+    out[1] = p[n + 1 - 1] - p[n + 1 - 2]   # the last two values before the row
+    return nothing
+end
+
+pastcolumns(PriceChange())   # [:price]
+FeatureSet(Lag(1), PriceChange())
+```
 """
 pastcolumns(::AbstractFeature) = Symbol[]
+
+# Rejects what the engine cannot index by name.
+function _pastcolumns(f::AbstractFeature)
+    cols = pastcolumns(f)
+    cols isa Vector{Symbol} || throw(ArgumentError(
+        "pastcolumns(f) for $(typeof(f)) must return a Vector{Symbol}, got " *
+        "$(repr(cols)). Define MachineLearningForecast.pastcolumns(f::" *
+        "$(nameof(typeof(f)))) = [:price], the names of the user columns the " *
+        "feature reads."))
+    return cols
+end
 
 """
     Anchor

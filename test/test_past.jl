@@ -1,3 +1,58 @@
+# Uses only the documented API, as third-party code would.
+module ThirdPartyPast
+
+using MachineLearningForecast: AbstractFeature, AtOrigin, TimeFeature
+import MachineLearningForecast: outputnames, minhistory, featurevalues!, pastcolumns,
+    anchor
+
+"The covariate `col` seen `k` rows back from the row's own position."
+struct LagOfX <: AbstractFeature
+    col::Symbol
+    k::Int
+end
+outputnames(f::LagOfX) = [Symbol(f.col, "_back_", f.k)]
+minhistory(f::LagOfX) = f.k
+pastcolumns(f::LagOfX) = [f.col]
+anchor(::LagOfX) = AtOrigin()
+function featurevalues!(out, f::LagOfX, ctx)
+    p = ctx.past[f.col]
+    out[1] = p[length(ctx.y) + 1 - f.k]
+    return nothing
+end
+
+"The `p[end]` trap: the covariate at the origin when forecasting."
+struct EndOfX <: AbstractFeature end
+outputnames(::EndOfX) = [:x_end]
+minhistory(::EndOfX) = 1
+pastcolumns(::EndOfX) = [:x]
+anchor(::EndOfX) = AtOrigin()
+featurevalues!(out, ::EndOfX, ctx) = (out[1] = ctx.past[:x][end]; nothing)
+
+"Declares what `pastcolumns` returns, whatever it is."
+struct Declares{T} <: AbstractFeature
+    cols::T
+end
+outputnames(::Declares) = [:declares]
+minhistory(::Declares) = 1
+pastcolumns(f::Declares) = f.cols
+anchor(::Declares) = AtOrigin()
+featurevalues!(out, ::Declares, ctx) = (out[1] = 0.0; nothing)
+
+"A date feature that wrongly reads a covariate history."
+struct AtTargetPast <: TimeFeature end
+outputnames(::AtTargetPast) = [:at_target_past]
+pastcolumns(::AtTargetPast) = [:x]
+featurevalues!(out, ::AtTargetPast, ctx) = (out[1] = ctx.past[:x][end]; nothing)
+
+"Reads a covariate history and declares no anchor."
+struct NoAnchorPast <: AbstractFeature end
+outputnames(::NoAnchorPast) = [:no_anchor_past]
+minhistory(::NoAnchorPast) = 1
+pastcolumns(::NoAnchorPast) = [:x]
+featurevalues!(out, ::NoAnchorPast, ctx) = (out[1] = 0.0; nothing)
+
+end
+
 @testset "covariate history in the feature context" begin
     M = MachineLearningForecast
     P = PastProbes
@@ -1278,5 +1333,234 @@ end
         r = tune(base, d; grid=(strategy=[Recursive(), Direct(3)],), horizon=3,
                  initial=80, step=10, metric=mae)
         @test all(ismissing, r.table.error)
+    end
+end
+
+@testset "a covariate-history feature of your own" begin
+    M = MachineLearningForecast
+    TP = ThirdPartyPast
+    day(k) = Date(2022, 1, 1) + Day(k - 1)
+    # Dyadic values, so equalities hold exactly.
+    yval(k, level) = level + k / 4 + mod(3k, 7)
+    xval(k, level) = level + 100 + k / 2 - mod(5k, 11)
+    function single(n; x=true)
+        base = (ds=[day(k) for k in 1:n], y=[yval(k, 0.0) for k in 1:n])
+        return x ? merge(base, (x=[xval(k, 0.0) for k in 1:n],)) : base
+    end
+    spec(model; feats, strat=Recursive(), id=nothing, kw...) =
+        Forecaster(model; features=FeatureSet(feats...), strategy=strat, freq=Day(1),
+                   id, kw...)
+    echo(col; kw...) = spec(TestModels.EchoColumn(col); kw...)
+    function msg(f)
+        try
+            f()
+        catch err
+            err isa ArgumentError || rethrow()
+            return err.msg
+        end
+        return ""
+    end
+    T = 40
+    pre = single(T)
+    full = single(T + 3)
+    trained(f, d=full; step0=0) = Dict(columns(f, d.y, d.ds, d; step0))
+
+    @testset "pastcolumns is documented, not exported" begin
+        @test !Base.isexported(M, :pastcolumns)
+        doc = replace(string(@doc(M.pastcolumns)), r"\s+" => " ")
+        @test !occursin("Internal", doc) && !occursin("not an extension point", doc)
+        @test occursin("# Example", doc)
+        @test occursin("p[length(ctx.y) + 1 - k]", doc) && occursin("p[end]", doc)
+        @test occursin("import MachineLearningForecast: pastcolumns", doc)
+        ctxdoc = replace(string(@doc(M.FeatureContext)), r"\s+" => " ")
+        @test !occursin("cannot ask for columns yet", ctxdoc)
+        @test occursin("pastcolumns", ctxdoc)
+    end
+
+    @testset "a feature of your own equals ExogenousLag, batch and single row" begin
+        for k in (1, 3, 7)
+            f = TP.LagOfX(:x, k)
+            name = only(M.outputnames(f))
+            @test name == Symbol("x_back_", k)
+            twin = trained(ExogenousLag(:x, k))[Symbol("x_lag_", k)]
+            @test isequal(trained(f)[name], twin)
+            @test all(ismissing, trained(f)[name][1:k])
+            for step0 in (0, 5), i in (k + 1):(T + 3)
+                col = trained(f; step0)[name]
+                x = full.x
+                row = rowvalues(f, view(full.y, 1:(i - 1)), full.ds[i], step0 + i - 1,
+                                nothing; past=(x=view(x, 1:(i - 1)),))
+                @test row == [col[i]] == [x[i - k]]
+                # The stored vector of a forecast, whatever its length.
+                @test rowvalues(f, full.y[1:(i - 1)], full.ds[i], step0 + i - 1, nothing;
+                                past=(x=x[1:(i - 1)],)) == [x[i - k]]
+            end
+        end
+        @test M.pastcolumns(TP.LagOfX(:price, 2)) == [:price]
+        @test M.past_columns(FeatureSet(Lag(1), TP.LagOfX(:x, 2), TP.LagOfX(:z, 1),
+                                        TP.LagOfX(:x, 5))) == [:x, :z]
+    end
+
+    @testset "train/serve rule: step s reads the row T + s of the training column" begin
+        for k in (1, 3), strat in (Recursive(), Direct(3))
+            f = TP.LagOfX(:x, k)
+            name = only(M.outputnames(f))
+            col = Float64.(trained(f)[name][(T + 1):(T + 3)])
+            h = strat isa Recursive ? k : 3
+            fit1 = fit(echo(name; feats=[Lag(1), f], strat), pre)
+            served = forecast(fit1, h).y_hat
+            # Direct serves the origin's row (T + 1) at every horizon.
+            @test served == (strat isa Recursive ? col[1:h] : fill(col[1], h))
+            @test served == [pre.x[T + (strat isa Recursive ? s : 1) - k] for s in 1:h]
+        end
+        @testset "Recursive past its lag throws a BoundsError" begin
+            feats = [Lag(1), TP.LagOfX(:x, 3)]
+            f = fit(echo(:x_back_3; feats), pre)
+            @test_throws BoundsError forecast(f, 4)
+            @test_throws BoundsError backtest(
+                spec(TestModels.MeanModel(); feats), single(100); horizon=4, initial=60,
+                step=5)
+            fc = spec(TestModels.MeanModel(); feats, intervals=SplitConformal(holdout=30))
+            @test_throws BoundsError fit(fc, single(70))
+        end
+    end
+
+    @testset "p[end] reads the origin at every Recursive step: the trap" begin
+        col = Float64.(trained(TP.EndOfX())[:x_end][(T + 1):(T + 3)])
+        @test col == full.x[T:(T + 2)]
+        for strat in (Recursive(), Direct(3))
+            fe = fit(echo(:x_end; feats=[Lag(1), TP.EndOfX()], strat), pre)
+            served = forecast(fe, 3).y_hat
+            @test served == fill(pre.x[T], 3)
+            if strat isa Direct
+                @test served == fill(col[1], 3)
+            else
+                # Training read x_{i-1} at row T + s, serving reads x_T.
+                @test served[1] == col[1]
+                @test served[2:3] != col[2:3]
+            end
+        end
+    end
+
+    @testset "leakage: rows up to a cut never see the covariate after it" begin
+        for k in (1, 3, 7)
+            f = TP.LagOfX(:x, k)
+            name = only(M.outputnames(f))
+            base = trained(f)[name]
+            for cut in (k + 2):(T - 2), bad in (1e6, -1e6, NaN)
+                x2 = copy(full.x)
+                x2[(cut + 1):end] .= bad
+                c2 = trained(f, merge(full, (x=x2,)))[name]
+                @test isequal(c2[1:(cut + 1)], base[1:(cut + 1)])
+            end
+            # A feature that peeks is caught by the same rewrite.
+            leaky = PastProbes.LeakyLag(:x, k)
+            lbase = trained(leaky)[:leaky_lag]
+            x2 = copy(full.x)
+            x2[(T + 1):end] .= 1e6
+            l2 = trained(leaky, merge(full, (x=x2,)))[:leaky_lag]
+            @test !isequal(l2[1:(T + 1)], lbase[1:(T + 1)])
+        end
+        # Forecasting reads only the stored history.
+        f = fit(echo(:x_back_2; feats=[Lag(1), TP.LagOfX(:x, 2)], strat=Direct(2)), pre)
+        @test only(f.series).past[:x] == pre.x
+        @test forecast(f, 2).y_hat == fill(pre.x[T - 1], 2)
+    end
+
+    @testset "errors name the feature, the value and the fix" begin
+        for bad in (:x, (:x,), ["x"], Any[:x])
+            f = TP.Declares(bad)
+            expected = "pastcolumns(f) for $(typeof(f)) must return a Vector{Symbol}, " *
+                       "got $(repr(bad)). Define MachineLearningForecast.pastcolumns(f::" *
+                       "Declares) = [:price], the names of the user columns the " *
+                       "feature reads."
+            @test msg(() -> FeatureSet(Lag(1), f)) == expected
+            @test_throws ArgumentError FeatureSet(Lag(1), f)
+            # A feature used without a FeatureSet is checked as well.
+            @test msg(() -> columns(f, pre.y, pre.ds, pre)) == expected
+        end
+        @test M.pastcolumns(TP.Declares(Symbol[])) == Symbol[]
+        @test FeatureSet(Lag(1), TP.Declares([:x, :x])) isa FeatureSet
+
+        f = TP.AtTargetPast()
+        @test msg(() -> FeatureSet(Lag(1), f)) ==
+              "feature $f reads covariate histories (pastcolumns = [:x]) but its anchor " *
+              "is AtTarget. An AtTarget feature is served the history fixed at the " *
+              "forecast origin while training gives it the history before the target " *
+              "row, so its training and forecast values differ (a train/serve " *
+              "mismatch). Define MachineLearningForecast.anchor(f::AtTargetPast) = " *
+              "MachineLearningForecast.AtOrigin() and read the history as " *
+              "p[length(ctx.y) + 1 - k]. If it also reads ctx.t, split it into a " *
+              "TimeFeature and a history feature."
+        @test_throws ArgumentError FeatureSet(f)
+        @test_throws ArgumentError spec(TestModels.MeanModel(); feats=[Lag(1), f])
+        # An AtTarget feature that reads no history stays valid.
+        @test FeatureSet(Lag(1), Calendar(:dayofweek)) isa FeatureSet
+        @test FeatureSet(Lag(1), TP.LagOfX(:x, 2)) isa FeatureSet
+
+        m = msg(() -> FeatureSet(Lag(1), TP.NoAnchorPast()))
+        @test occursin("NoAnchorPast has no anchor", m)
+        @test occursin("define MachineLearningForecast.anchor(f::NoAnchorPast)", m)
+
+        feats = [Lag(1), TP.LagOfX(:x, 2)]
+        for strat in (Recursive(), Direct(2))
+            m = msg(() -> fit(spec(TestModels.MeanModel(); feats, strat),
+                              single(T; x=false)))
+            @test occursin("LagOfX(:x, 2) reads the history of column :x, which is not " *
+                           "present in the data. Available columns: ds, y. Add column " *
+                           ":x to the data (with_history needs it too), or remove the " *
+                           "feature.", m)
+            fitted = fit(spec(TestModels.MeanModel(); feats, strat), pre)
+            m = msg(() -> with_history(fitted, single(T + 2; x=false)))
+            @test occursin("LagOfX(:x, 2) reads the history of column :x, which is not " *
+                           "present in the data.", m)
+        end
+        xm = Union{Missing,Float64}[pre.x...]; xm[7] = missing
+        m = msg(() -> fit(spec(TestModels.MeanModel(); feats), merge(pre, (x=xm,))))
+        @test occursin("has a missing value at time $(day(7))", m)
+        @test occursin("LagOfX(:x, 2)", m)
+        xi = copy(pre.x); xi[9] = Inf
+        @test_throws "has the infinite value Inf at time $(day(9))" fit(
+            spec(TestModels.MeanModel(); feats), merge(pre, (x=xi,)))
+        xn = copy(pre.x); xn[9] = NaN
+        @test fit(spec(TestModels.MeanModel(); feats), merge(pre, (x=xn,))) isa
+              M.FittedForecaster
+    end
+
+    @testset "two models, single and panel, both strategies" begin
+        n = 120
+        function series(seed, len)
+            r = StableRNG(seed)
+            xs = randn(r, len)
+            ys = [i > 3 ? 3 * xs[i - 3] + 0.05 * randn(r) : 0.0 for i in 1:len]
+            return xs, ys
+        end
+        xs, ys = series(5, n)
+        solo = (ds=[day(k) for k in 1:n], y=ys, x=xs)
+        # Ragged panel: three series of different lengths.
+        lens = (n, n - 17, n - 31)
+        ids, ds, y, x = String[], Date[], Float64[], Float64[]
+        for (j, len) in enumerate(lens)
+            xj, yj = series(100j, len)
+            append!(ids, fill(string(j), len))
+            append!(ds, [day(k) for k in 1:len])
+            append!(y, yj)
+            append!(x, xj)
+        end
+        pan = (unique_id=ids, ds=ds, y=y, x=x)
+        learners = (() -> DecisionTreeRegressor(max_depth=6, rng=StableRNG(1)),
+                    () -> EvoTreeRegressor(nrounds=40, eta=0.3))
+        for make in learners, strat in (Recursive(), Direct(3)), panel in (false, true)
+            id = panel ? :unique_id : nothing
+            d = panel ? pan : solo
+            own = strat isa Direct ? [TP.LagOfX(:x, k) for k in 1:3] : [TP.LagOfX(:x, 3)]
+            built = strat isa Direct ? ExogenousLag.(:x, 1:3) : [ExogenousLag(:x, 3)]
+            a = forecast(fit(spec(make(); feats=[Lag(1), own...], strat, id), d), 3)
+            b = forecast(fit(spec(make(); feats=[Lag(1), built...], strat, id), d), 3)
+            w = forecast(fit(spec(make(); feats=[Lag(1)], strat, id), d), 3)
+            @test isequal(a, b)
+            @test all(isfinite, a.y_hat) && a.y_hat != w.y_hat
+            @test length(a.y_hat) == (panel ? 9 : 3)
+        end
     end
 end

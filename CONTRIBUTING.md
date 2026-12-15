@@ -81,7 +81,7 @@ for a direct `AbstractFeature` subtype):
 
 ```julia
 import MachineLearningForecast: outputnames, minhistory, featurevalues!, inputcolumns,
-    anchor
+    pastcolumns, anchor
 
 outputnames(f)                  # Vector{Symbol}: the columns it produces
 minhistory(f)                   # Int: history rows needed before it is defined
@@ -104,10 +104,25 @@ anchor(f)                       # AtOrigin() or AtTarget() (only for direct Abst
   cannot use). At forecast time it may hold more columns than `inputcolumns(f)`, so
   index it by name. When `inputcolumns(f)` is empty it may be `nothing` or a
   `NamedTuple` (forecasting with another exogenous feature): do not read it then.
-- `ctx.past`: `nothing`, or the observed covariate histories that the package's own
-  lagged-covariate features read. An `AtOrigin` feature may read it as well as `ctx.y`;
-  a feature of your own cannot ask for columns yet: it may get `nothing` or a
-  `NamedTuple` (forecasting next to a lagged-covariate feature); do not read it.
+- `ctx.past`: `nothing`, or a `NamedTuple` with one observed covariate history per column
+  that the features of the set declare through `pastcolumns(f)`. A feature that reads it
+  defines `pastcolumns(f)`, a `Vector{Symbol}` of the user columns (anything else is an
+  `ArgumentError`), and is `AtOrigin`: `FeatureSet` refuses an `AtTarget` feature that
+  declares past columns. Without that declaration the feature may get `nothing` or the
+  columns of another feature: do not read it. Each `ctx.past[c]` is an
+  `AbstractVector{Float64}`; its concrete type is not part of the contract. In training it
+  holds the column over the rows before the row, the same length as `ctx.y`. When
+  forecasting it is the stored history, whose last element is the covariate at the origin
+  `T`, with the same length for every step.
+  Index it as `p[length(ctx.y) + 1 - k]` for the value `k` rows back from the row's own
+  position, as `Lag` and `ExogenousLag` do, never as `p[end]`: that is `x_{i-1}` in
+  training but `x_T` at every `Recursive` step. The stored history does not grow with
+  the predictions, so under `Recursive` step `s` can read `p[length(p) + s - k]` only while
+  `s <= k`; a longer reach is a `BoundsError` with no feature name or series id, also in
+  `backtest` and in `fit` with `SplitConformal` (its calibration reaches `holdout - 8`
+  steps). Check `length(ctx.y) + 1 - k <= length(p)` and throw an `ArgumentError` that
+  names the limit, or use the feature with `Direct`. The column must be in the data of
+  `fit` and `with_history` and complete: `missing` and `Inf` are errors, `NaN` passes.
 
 A feature's `anchor` is `AtOrigin` or `AtTarget`; see below.
 
