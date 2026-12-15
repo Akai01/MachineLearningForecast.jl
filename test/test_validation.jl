@@ -292,12 +292,13 @@ end
     @testset "export surface is pinned" begin
         # The README quotes these counts; keep them honest.
         exports = setdiff(names(MachineLearningForecast), [:MachineLearningForecast])
-        @test length(exports) == 67
+        @test length(exports) == 68
         @test :with_history in exports && with_history isa Function
         @test :summarize in exports && summarize isa Function
         @test :Forecaster in exports && :tune in exports && :mase in exports
         @test :rmsse in exports && :SeasonalConformal in exports
         @test :Mase in exports && :Rmsse in exports
+        @test :MonthEnd in exports && getfield(MachineLearningForecast, :MonthEnd) isa Type
         @test all(n -> n in exports,
                   (:crps, :fair_crps, :pinball_loss, :Coverage, :IntervalWidth,
                    :SeasonalNaive, :ConformalSeasonalPool, :forecast_samples,

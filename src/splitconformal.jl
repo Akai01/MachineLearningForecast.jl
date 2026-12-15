@@ -57,7 +57,8 @@ Chernozhukov, Wüthrich and Zhu (2018) permute blocks of observations: their met
 exact coverage under exchangeability (Theorem 1) and, for stationary strongly mixing
 series and an accurate fitted model, approximate coverage with an explicit bound
 (Theorem 2). None of these results is about the errors of one head model, and none gives
-it a finite-sample guarantee. Measure coverage by step with [`backtest`](@ref) and [`Coverage`](@ref).
+it a finite-sample guarantee. Measure coverage by step with [`backtest`](@ref) and
+[`Coverage`](@ref).
 
 In our simulations (known generating processes, `n` = 240 and 400, 200 replications per
 cell (960 for the seasonal error scale); no real-data check), on a short-memory series

@@ -24,6 +24,7 @@ using .FeatureHelpers
     include("test_past.jl")
     include("test_strategies.jl")
     include("test_forecaster.jl")
+    include("test_monthend.jl")
     include("test_metrics.jl")
     include("test_backtest.jl")
     include("test_tune.jl")

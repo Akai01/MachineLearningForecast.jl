@@ -8,6 +8,7 @@ MachineLearningForecast
 
 ```@docs
 Forecaster
+MonthEnd
 FittedForecaster
 MachineLearningForecast.TrainedModel
 SeriesState

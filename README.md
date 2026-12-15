@@ -87,6 +87,10 @@ summarize(results)    # mean and std of each score over folds
 results = backtest(fc, df; horizon=28, windows=3)
 ```
 
+Month-end data (Jan 31, Feb 28, Mar 31, ...) takes `freq = MonthEnd(1)`: unlike `Month(1)`
+it stays on the last day of every month, from any month-end start (`MonthEnd(3)` is quarter
+end, `MonthEnd(12)` year end).
+
 Everything above works identically with a `DataFrame`, a `CSV.File`, or any
 other Tables.jl source in place of the NamedTuple, and the returned
 columntables convert straight back: `DataFrame(fcast)`.
@@ -497,7 +501,7 @@ Reindex your data or resample before fitting.
        horizon=28, initial=730)
   ```
 
-  The other 63 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
+  The other 64 exports are collision-free. Note that MachineLearningForecast's `mae`/`rmse`
   are plain functions of two vectors, whereas MLJ's are measure objects; they
   are not interchangeable, which is exactly why the choice must be explicit.
 - **Multiple dispatch over configuration flags**: strategies, features, and

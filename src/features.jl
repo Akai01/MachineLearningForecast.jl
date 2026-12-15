@@ -802,18 +802,18 @@ errors, `NaN` passes).
 `ctx.past` is then a `NamedTuple` with an entry for each declared column (when
 forecasting also those of the other features of the set: index it by name), an
 `AbstractVector{Float64}` `p` whose concrete type is not part of the contract. In
-training `p` holds the column over the rows before the row, the same length as
-`ctx.y`. When forecasting it is the stored history, whose last element is the covariate
-at the origin `T`, with the same length for every step. Read the value `k` rows back from the row's own position as
-`p[length(ctx.y) + 1 - k]`, the rule of [`Lag`](@ref) and [`ExogenousLag`](@ref), and
-never as `p[end]`: that is `x_{i-1}` in training but `x_T` at every `Recursive` step.
-Under `Direct` the two agree. The stored history does not grow with the predictions,
-so under `Recursive` step `s` reaches `p[length(p) + s - k]`, which exists only while
-`s <= k`: a feature with such a limit must check `length(ctx.y) + 1 - k <=
-length(p)` and throw an `ArgumentError` that names the limit, or be used with `Direct`.
-Without the check the `BoundsError` carries no feature name or series id, and it arises
-in `forecast`, in `backtest` and in `fit` with [`SplitConformal`](@ref), whose
-calibration reaches `holdout - 8` steps.
+training `p` holds the column over the rows before the row, the same length as `ctx.y`.
+When forecasting it is the stored history, whose last element is the covariate at the
+origin `T`, with the same length for every step. Read the value `k` rows back from the
+row's own position as `p[length(ctx.y) + 1 - k]`, the rule of [`Lag`](@ref) and
+[`ExogenousLag`](@ref), and never as `p[end]`: that is `x_{i-1}` in training but `x_T`
+at every `Recursive` step. Under `Direct` the two agree. The stored history does not
+grow with the predictions, so under `Recursive` step `s` reaches `p[length(p) + s - k]`,
+which exists only while `s <= k`: a feature with such a limit must check
+`length(ctx.y) + 1 - k <= length(p)` and throw an `ArgumentError` that names the limit,
+or be used with `Direct`. Without the check the `BoundsError` carries no feature name or
+series id, and it arises in `forecast`, in `backtest` and in `fit` with
+[`SplitConformal`](@ref), whose calibration reaches `holdout - 8` steps.
 
 A feature that declares past columns must be [`AtOrigin`](@ref) (see
 [`anchor`](@ref)): `FeatureSet` refuses an [`AtTarget`](@ref) one, whose forecast value

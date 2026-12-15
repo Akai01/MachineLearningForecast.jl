@@ -78,6 +78,15 @@ timestamp, which avoids it. A fold skips a series that has too few rows to train
 warning, so the set of scored series can change from fold to fold
 ([the folds](methods/evaluation.md#The-folds)).
 
+**Month-end data.** `freq = Month(1)` keeps the day of the month of the first timestamp, so
+it follows month ends only from a start on the 31st of a 31-day month; a month-end series
+that starts on Feb 28 or on a 30th is refused as off the grid, with a pointer to the fix.
+Use [`MonthEnd`](@ref)`(k)` for data stamped with the last day of each month: `MonthEnd(1)`
+steps from any month end to the next (Feb 28, Mar 31, Apr 30, ...) and gives the same grid
+as `Month(1)` from a 31st; `MonthEnd(3)` steps by quarters and `MonthEnd(12)` by years.
+Every series must start at a month end (the date part of a `DateTime`, whose time of day is
+kept), else `fit` refuses it.
+
 **Gaps and missing values.** The package refuses a time column with gaps,
 duplicates or missing timestamps, and a target with `missing` or non-finite
 values. Fill them causally (forward fill, or the mean of past values) before

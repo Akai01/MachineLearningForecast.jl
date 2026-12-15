@@ -66,8 +66,9 @@
                 @test_throws ArgumentError Forecaster(m; features=FeatureSet(Lag(1)),
                                                       freq=bad)
                 @test_throws "freq must be a Dates.Period such as Day(1) or Month(1), " *
-                             "got $(repr(bad)); a sum such as Day(1) + Hour(1) is not " *
-                             "accepted. Pass e.g. freq=Day(1)." Forecaster(
+                             "or MonthEnd(1), got $(repr(bad)); a sum such as Day(1) + " *
+                             "Hour(1) is not accepted. Pass e.g. freq=Day(1) or " *
+                             "freq=MonthEnd(1)." Forecaster(
                     m; features=FeatureSet(Lag(1)), freq=bad)
             end
             @test Forecaster(m; features=FeatureSet(Lag(1)), freq=Hour(6)).freq == Hour(6)

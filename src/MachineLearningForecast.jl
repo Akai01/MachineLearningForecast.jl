@@ -10,6 +10,7 @@ interface: any MLJ `Deterministic` regressor is a valid base model, and a
   [`RollingMax`](@ref), [`RollingMedian`](@ref), [`RollingQuantile`](@ref), [`EWM`](@ref),
   [`Diff`](@ref), [`Calendar`](@ref), [`Fourier`](@ref), [`Exogenous`](@ref),
   [`ExogenousLag`](@ref), [`CustomFeature`](@ref).
+- Month-end data: `freq=`[`MonthEnd`](@ref)`(k)` steps from month end to month end.
 - Pluggable strategies: [`Recursive`](@ref), [`Direct`](@ref).
 - Observation weights for models that support them: [`EqualWeights`](@ref) (the default),
   [`Recency`](@ref), [`EqualPerSeries`](@ref), [`ColumnWeights`](@ref); see
@@ -53,8 +54,8 @@ import Random
 import Statistics
 import Tables
 
-export Forecaster, FittedForecaster, fit, with_history, forecast, forecast_samples,
-       backtest, BacktestResult, summarize,
+export Forecaster, FittedForecaster, MonthEnd, fit, with_history, forecast,
+       forecast_samples, backtest, BacktestResult, summarize,
        FeatureSet, Lag, RollingMean, RollingStd, RollingMin, RollingMax,
        RollingMedian, RollingQuantile, EWM, Diff, Calendar, Fourier, Exogenous,
        ExogenousLag, CustomFeature, TargetFeature, TimeFeature, ExogenousFeature,

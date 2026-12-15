@@ -43,6 +43,79 @@ function _whole(x, what::AbstractString, fix::AbstractString)
     _nobool(x, what, fix)
 end
 
+"""
+    MonthEnd(k=1)
+
+A frequency for month-end data: a step of `k` calendar months that lands on the last day
+of the month. Pass it as `freq` to [`Forecaster`](@ref) when the series is Jan 31, Feb 28
+(or 29), Mar 31, Apr 30, ... `MonthEnd(3)` steps by quarters and `MonthEnd(12)` by years:
+from a Mar 31 start they give quarter ends, from a Dec 31 start year ends. Every series
+must start at a month end, else `fit` throws an `ArgumentError`. For a `DateTime` the date
+part is checked and every row keeps the time of day of the first timestamp: a different
+time of day is off the grid.
+
+`Month(1)` keeps the day of the month of the first timestamp, clamped to the month's
+length, so it follows month ends only from a start on the 31st of a 31-day month (Jan,
+Mar, May, Jul, Aug, Oct, Dec); from Feb 28 it gives Mar 28 and from Apr 30 it gives May
+30, and `fit` then reports an off-grid timestamp. `MonthEnd(1)` gives the month ends from
+any month-end start, and the same grid as `Month(1)` from a 31st. It is not a
+`Dates.Period`: it works with `+` and `-` on a `Date` or `DateTime` and with an integer
+factor on the left (`3 * MonthEnd(1)`), and a non-positive `k` is refused by `Forecaster`,
+like `Month(0)`.
+
+# Examples
+```julia
+Date(2021, 2, 28) + MonthEnd(1)                  # 2021-03-31 (Month(1) gives 2021-03-28)
+Date(2021, 1, 31) + 3 * MonthEnd(1)              # 2021-04-30
+DateTime(2021, 1, 31, 13, 30) + MonthEnd(1)      # 2021-02-28T13:30:00
+
+ds = [Date(2021, 2, 28) + g * MonthEnd(1) for g in 0:35]   # 36 month ends
+fc = Forecaster(EvoTreeRegressor(); features=FeatureSet(Lag(1), Lag(12)),
+                freq=MonthEnd(1))
+forecast(fit(fc, (ds=ds, y=rand(36))), 3).ds     # 2024-02-29, 2024-03-31, 2024-04-30
+qfc = Forecaster(EvoTreeRegressor(); features=FeatureSet(Lag(1)), freq=MonthEnd(3))
+```
+"""
+struct MonthEnd
+    k::Int
+    function MonthEnd(k::Integer=1)
+        _nobool(k, "MonthEnd k", "Pass e.g. MonthEnd(1).")
+        return new(k)
+    end
+end
+
+Base.show(io::IO, m::MonthEnd) = print(io, "MonthEnd(", m.k, ")")
+Base.broadcastable(m::MonthEnd) = Ref(m)
+Base.:*(n::Integer, m::MonthEnd) = MonthEnd(n * m.k)
+
+# Not lastdayofmonth: it drops the time of a DateTime.
+_monthend(t) = t + Day(daysinmonth(t) - day(t))
+Base.:+(t::Union{Date,DateTime}, m::MonthEnd) = _monthend(t + Month(m.k))
+Base.:-(t::Union{Date,DateTime}, m::MonthEnd) = _monthend(t - Month(m.k))
+
+"The frequencies a series can have: a `Dates.Period` or a `MonthEnd`."
+const Frequency = Union{Dates.Period,MonthEnd}
+
+_positive(f::Dates.Period) = f > zero(f)
+_positive(m::MonthEnd) = m.k > 0
+
+# Only MonthEnd needs the first timestamp on its anchor.
+_check_start(t, time::Symbol, freq) = nothing
+function _check_start(t, time::Symbol, freq::MonthEnd)
+    day(t) == daysinmonth(t) || throw(ArgumentError(
+        "time column :$time starts at $t, which is not a month end, but " *
+        "freq=$freq steps from month end to month end. Start the series at a " *
+        "month end, or use freq=Month($(freq.k)) to step from the same day of each " *
+        "month."))
+end
+
+# Month(k) misses month ends from Feb or a 30-day month.
+_monthend_hint(t, freq) = ""
+function _monthend_hint(t, freq::Month)
+    day(t) == daysinmonth(t) || return ""
+    return " If the data are month ends, use freq=MonthEnd($(freq.value))."
+end
+
 "Number of rows of a columntable."
 nrows(tbl::NamedTuple) = isempty(tbl) ? 0 : length(first(tbl))
 
@@ -82,6 +155,7 @@ function validate_time_column(t::AbstractVector, time::Symbol, freq, rows=eachin
     t[1] + freq > t[1] || throw(ArgumentError(
         "freq=$freq does not advance the time column; the frequency must be a " *
         "positive period, e.g. Day(1) or Month(1)."))
+    _check_start(t[1], time, freq)
     issorted(t) || begin
         i = findfirst(i -> t[i] < t[i-1], 2:n) + 1
         throw(ArgumentError(
@@ -108,7 +182,8 @@ function validate_time_column(t::AbstractVector, time::Symbol, freq, rows=eachin
         t[1] + g * freq == t[i] || throw(ArgumentError(
             "time column :$time has the timestamp $(t[i]) at row $(rows[i]), which " *
             "does not lie on the freq=$freq grid starting at $(t[1]). Resample your " *
-            "data onto a regular grid, or pass the freq the data actually uses."))
+            "data onto a regular grid, or pass the freq the data actually uses." *
+            _monthend_hint(t[1], freq)))
         # Count discontinuities, not rows after a gap.
         if g > gprev + 1
             ngap += 1

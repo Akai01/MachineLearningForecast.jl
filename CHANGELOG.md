@@ -8,6 +8,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `MonthEnd(k)` (exported): a frequency for month-end data, `freq=MonthEnd(1)`. A step of
+  `k` calendar months that lands on the last day of the month, so Feb 28, Mar 31, Apr 30
+  stay on the grid from any month-end start; `Month(1)` follows month ends only from a
+  Jan, Mar, May, Jul, Aug, Oct or Dec 31 start, and `MonthEnd(1)` equals it there.
+  `MonthEnd(3)` is quarter end and `MonthEnd(12)` year end. It is a standalone type (not a
+  `Dates.Period`) that adds to a `Date` or `DateTime` (the time of day is kept), and every
+  series must start at a month end (else an `ArgumentError` with the fix). `fit`,
+  `forecast`, `with_history`, `backtest`, `SplitConformal` and panels accept it. The error
+  for a `Month` freq whose data are off the grid now suggests `MonthEnd` when the first
+  timestamp is a month end.
 - `pastcolumns(f)` is now public (not exported: `import MachineLearningForecast:
   pastcolumns`): a feature of your own can read the observed history of user columns
   through `ctx.past`, as `ExogenousLag` does. It must return a `Vector{Symbol}` (else an
@@ -324,6 +334,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The `freq` error of `Forecaster` for a value that is not a period now reads "freq must
+  be a Dates.Period such as Day(1) or Month(1), or MonthEnd(1), got ..." and suggests
+  `freq=MonthEnd(1)`; `Forecaster.freq` is typed `Union{Dates.Period,MonthEnd}`.
 - `FeatureSet` refuses a feature that declares `pastcolumns` with an `AtTarget` anchor, with
   an `ArgumentError` that names the feature: under `Direct`, and under `Recursive` once the
   history stops growing, its training value would come from the target row and its forecast

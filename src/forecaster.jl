@@ -18,11 +18,14 @@ Immutable forecasting specification.
 - `features`: a [`FeatureSet`](@ref) describing the design matrix.
 - `strategy`: a [`ForecastStrategy`](@ref): [`Recursive`](@ref) (default) or
   [`Direct`](@ref).
-- `freq`: the series frequency as a positive `Dates.Period`, e.g. `Day(1)`,
-  `Month(1)`; a sum such as `Day(1) + Hour(1)` is not accepted.
+- `freq`: the series frequency: a positive `Dates.Period`, e.g. `Day(1)` or `Month(1)`
+  (a sum such as `Day(1) + Hour(1)` is not accepted), or a positive
+  [`MonthEnd`](@ref)`(k)` for month-end data (the last day of every month, whatever its
+  length).
 - `target`: name of the target column (default `:y`).
 - `time`: name of the time column (default `:ds`), of a type supporting
-  `+` with `freq` (`Date`, `DateTime`).
+  `+` with `freq` (`Date`, `DateTime`). With `MonthEnd` the first timestamp of every
+  series must be a month end.
 - `id`: name of the series-id column for **panel (multi-series) data**, or
   `nothing` (the default) for a single series. When set, `data` is a long-format
   panel: one row per (series, timestamp). Features are materialised *within*
@@ -96,7 +99,7 @@ struct Forecaster{M,S<:ForecastStrategy,I<:Union{Nothing,Symbol},X<:TargetTransf
     model::M
     features::FeatureSet
     strategy::S
-    freq::Period
+    freq::Frequency
     target::Symbol
     time::Symbol
     id::I
@@ -114,11 +117,11 @@ struct Forecaster{M,S<:ForecastStrategy,I<:Union{Nothing,Symbol},X<:TargetTransf
         features isa FeatureSet || throw(ArgumentError(
             "features must be a FeatureSet such as FeatureSet(Lag(1), Lag(7)), got " *
             "$(repr(features)). Wrap the features in FeatureSet(...)."))
-        freq isa Period || throw(ArgumentError(
-            "freq must be a Dates.Period such as Day(1) or Month(1), got " *
+        freq isa Frequency || throw(ArgumentError(
+            "freq must be a Dates.Period such as Day(1) or Month(1), or MonthEnd(1), got " *
             "$(repr(freq)); a sum such as Day(1) + Hour(1) is not accepted. Pass e.g. " *
-            "freq=Day(1)."))
-        freq > zero(freq) || throw(ArgumentError(
+            "freq=Day(1) or freq=MonthEnd(1)."))
+        _positive(freq) || throw(ArgumentError(
             "freq must be a positive period, got $freq. Pass e.g. freq=Day(1) or " *
             "freq=Month(1)."))
         model isa Type && model <: MLJModelInterface.Model && throw(ArgumentError(
@@ -678,7 +681,8 @@ with `fit(f.spec, data)`.
   `with_history` is not a backtest.
 - `show` reports the rows of the new history, and `n_train` is that count, not the number
   of rows the models trained on.
-- A `Month(1)` history must lie on the same month-end grid as the training data.
+- A `Month(1)` history must lie on the same grid as the training data; `MonthEnd(1)`
+  always does for month-end data.
 
 # Example
 ```julia
